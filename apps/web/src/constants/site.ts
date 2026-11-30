@@ -9,6 +9,6 @@ export const SITE_DESCRIPTION =
 export const GITHUB_URL = "https://github.com/usenotra/agentside";
 export const NPM_URL = "https://www.npmjs.com/package/@usenotra/agentside";
 export const DOCS_URL = "/docs";
-export const NOTRA_URL = "https://usenotra.com";
+export const NOTRA_URL = "https://www.usenotra.com";
 export const BENCHMARKS_URL = `${GITHUB_URL}#benchmarks`;
 export const RELEASE_URL = `${GITHUB_URL}#static-sites-convert-your-built-html`;
