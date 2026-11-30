@@ -36,7 +36,8 @@ export default defineConfig({
   footer: {
     copyright: "Agentside by Notra",
     links: [
-      { href: "https://usenotra.com", label: "Notra" },
+      { href: "https://www.usenotra.com/blog", label: "Blog" },
+      { href: "https://www.usenotra.com", label: "Notra" },
       { href: "https://www.npmjs.com/package/@usenotra/agentside", label: "npm" },
     ],
   },

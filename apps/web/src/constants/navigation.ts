@@ -40,6 +40,7 @@ export const FOOTER_COLUMNS: readonly FooterColumn[] = [
       { label: "npm", href: NPM_URL },
       { label: "Benchmark harness", href: BENCHMARKS_URL },
       { label: "Migrate from Dualmark", href: `${DOCS_URL}/migrating-from-dualmark` },
+      { label: "Blog", href: "https://www.usenotra.com/blog" },
       { label: "Notra", href: NOTRA_URL },
     ],
   },
