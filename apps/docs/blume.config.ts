@@ -43,7 +43,7 @@ export default defineConfig({
   },
   deployment: {
     base: "/docs",
-    site: "https://agentside.usenotra.com",
+    site: "https://useagentside.com",
   },
   analytics: [
     script({
