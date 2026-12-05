@@ -1,4 +1,4 @@
-export const SITE_URL = "https://agentside.usenotra.com";
+export const SITE_URL = "https://useagentside.com";
 export const OG_IMAGE_URL = `${SITE_URL}/og.jpg`;
 export const OG_IMAGE_ALT = "Agentside. Serve AI agents a markdown version of every page.";
 

@@ -4,7 +4,7 @@
 
 Serve markdown versions of your pages to AI agents and A/B test what they read. Built on [Effect](https://effect.website), works with any framework that speaks `Request` and `Response`.
 
-[agentside.usenotra.com](https://agentside.usenotra.com) · [Docs](https://agentside.usenotra.com/docs)
+[useagentside.com](https://useagentside.com) · [Docs](https://useagentside.com/docs)
 
 ```sh
 bun add @usenotra/agentside
