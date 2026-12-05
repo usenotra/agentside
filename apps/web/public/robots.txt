@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://useagentside.com/sitemap.xml
+Sitemap: https://useagentside.com/docs/sitemap.xml
