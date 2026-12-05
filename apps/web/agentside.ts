@@ -2,7 +2,7 @@ import { prerenderHtml } from "@usenotra/agentside/build";
 
 await prerenderHtml({
   dir: "dist",
-  exclude: ["/docs"],
+  exclude: ["/docs", "/googleec6ed805508de9e8"],
   siteUrl: "https://useagentside.com",
   llms: {
     title: "Agentside by Notra",
