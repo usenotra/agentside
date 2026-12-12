@@ -503,6 +503,8 @@ describe("edge cases", () => {
     expect((await handle({}, get("/blog/missing.md"))).response.headers.get("cache-control")).toBe("no-store");
     expect((await handle({}, get("/broken.md"))).response.headers.get("cache-control")).toBe("no-store");
     expect((await handle({ cacheControl: "public, max-age=60" }, get("/pricing.md"))).response.headers.get("cache-control")).toBe("public, max-age=60");
+    const decided = await handle({ cacheControl: ({ status }) => (status === 404 ? "public, max-age=30" : "public, max-age=60") }, get("/blog/missing.md"));
+    expect(decided.response.headers.get("cache-control")).toBe("public, max-age=30");
   });
 
   test("the alternate link keeps the query string so it points at the same twin", async () => {
