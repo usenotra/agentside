@@ -61,6 +61,9 @@ Only the content element is converted, so the header navigation and footer outsi
 | `<nav>` inside the content, such as breadcrumbs or a table of contents | Left out. |
 | Images with an empty or missing `alt` | Left out, since they are decorative. |
 | `<script>`, `<style>`, `<svg>`, `<iframe>`, `<canvas>`, forms, buttons, `[hidden]` and `aria-hidden="true"` | Left out. |
+| A heading whose visible text is all `aria-hidden`, with an `aria-label` | The heading with the `aria-label` as its text. |
+| An `<svg>` icon with an `aria-label`, such as a check mark in a comparison table | The label as text. |
+| Links and images whose URL uses a scheme other than `http`, `https`, `mailto` or `tel`, such as `javascript:` or `data:` | The link text or the image's `alt` text, without the URL. |
 
 Tables are written without padding to save tokens. Only backticks and markers at the start of a line, such as `#`, `-`, `>` or `1.`, are escaped, so underscores in identifiers and text like `base64.` stay as written.
 

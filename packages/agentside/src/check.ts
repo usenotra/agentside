@@ -11,6 +11,7 @@ const BROWSER_UA =
 const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 const DEFAULT_AGENT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)";
 const PAGE_CONCURRENCY = 4;
+const MAX_REDIRECTS = 5;
 const DEFAULT_LIMIT = 20;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -187,12 +188,20 @@ export const check = Effect.fn("Agentside.check")(function* (url: string, option
   const get = (path: string, headers: Record<string, string>): Effect.Effect<Outcome> =>
     Effect.tryPromise({
       try: async () => {
-        const response = await fetcher(`${origin}${path}`, {
-          headers: { ...options.headers, ...headers },
-          redirect: "follow",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        return { status: response.status, headers: response.headers, body: await response.text() };
+        const signal = AbortSignal.timeout(timeoutMs);
+        let target = `${origin}${path}`;
+        for (let hop = 0; ; hop++) {
+          const response = await fetcher(target, { headers: { ...options.headers, ...headers }, redirect: "manual", signal });
+          const location = response.headers.get("location");
+          if (response.status < 300 || response.status >= 400 || !location) {
+            return { status: response.status, headers: response.headers, body: await response.text() };
+          }
+          await response.body?.cancel();
+          const next = new URL(location, target);
+          if (next.origin !== origin) throw new Error(`redirected to another origin (${next.href}), not followed so headers stay on ${origin}`);
+          if (hop >= MAX_REDIRECTS) throw new Error(`more than ${MAX_REDIRECTS} redirects`);
+          target = next.href;
+        }
       },
       catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
     }).pipe(
