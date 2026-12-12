@@ -64,7 +64,7 @@ export function llmsFullTxt(pages: readonly PrerenderedPage[], options: { readon
  */
 export function markdownTitle(markdown: string): string | undefined {
   let fence: string | null = null;
-  for (const line of markdown.split("\n")) {
+  for (const line of markdown.split(/\r\n?|\n/)) {
     if (fence !== null) {
       // A closing fence uses the same character, is at least as long and has no info string.
       const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];

@@ -336,11 +336,13 @@ describe("llms.txt", () => {
       "/csharp": "# C#\n\nA language.",
       "/closed": "# Closed #",
       "/markdown": "```md\n# Example heading\n```\n\n# Markdown guide",
+      "/windows": "```\r\n# Not this\r\n```\r\n\r\n# Windows line endings\r\n\r\nText.",
     };
     const { body } = await handle({ routes, llms: { title: "Docs" } }, get("/llms.txt"));
     expect(body).toContain("- [C#](https://example.com/csharp.md)");
     expect(body).toContain("- [Closed](https://example.com/closed.md)");
     expect(body).toContain("- [Markdown guide](https://example.com/markdown.md)");
+    expect(body).toContain("- [Windows line endings](https://example.com/windows.md)");
   });
 
   test("a route written with a trailing slash is listed", async () => {
