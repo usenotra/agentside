@@ -33,14 +33,14 @@
         {
           "type": "header",
           "key": "accept",
-          "value": ".*text/(x-)?markdown.*"
+          "value": ".*[tT][eE][xX][tT]/([xX]-)?[mM][aA][rR][kK][dD][oO][wW][nN].*"
         }
       ],
       "missing": [
         {
           "type": "header",
           "key": "accept",
-          "value": "^.*text/(x-)?markdown\\s*;[^,]*q\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
+          "value": "^.*[tT][eE][xX][tT]/([xX]-)?[mM][aA][rR][kK][dD][oO][wW][nN]\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
         }
       ],
       "dest": "/index.md",
@@ -56,14 +56,14 @@
         {
           "type": "header",
           "key": "accept",
-          "value": ".*text/(x-)?markdown.*"
+          "value": ".*[tT][eE][xX][tT]/([xX]-)?[mM][aA][rR][kK][dD][oO][wW][nN].*"
         }
       ],
       "missing": [
         {
           "type": "header",
           "key": "accept",
-          "value": "^.*text/(x-)?markdown\\s*;[^,]*q\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
+          "value": "^.*[tT][eE][xX][tT]/([xX]-)?[mM][aA][rR][kK][dD][oO][wW][nN]\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
         }
       ],
       "dest": "/$1.md",

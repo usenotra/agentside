@@ -10,6 +10,14 @@ function escapeRegex(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&");
 }
 
+// Vercel header conditions take a regex without flags, so letters are matched in both cases by hand, the way
+// `handle` matches Accept case-insensitively.
+function caseless(value: string) {
+  return value.replace(/[a-z]/gi, (letter) => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);
+}
+
+const MARKDOWN_TYPE = `${caseless("text/")}(${caseless("x-")})?${caseless("markdown")}`;
+
 export function vercelRoutes(paths?: readonly string[]) {
   const agentTokens = [
     ...new Set(
@@ -21,8 +29,10 @@ export function vercelRoutes(paths?: readonly string[]) {
   ];
   const conditions = [
     {
-      has: [{ type: "header", key: "accept", value: ".*text/(x-)?markdown.*" }],
-      missing: [{ type: "header", key: "accept", value: "^.*text/(x-)?markdown\\s*;[^,]*q\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$" }],
+      has: [{ type: "header", key: "accept", value: `.*${MARKDOWN_TYPE}.*` }],
+      missing: [
+        { type: "header", key: "accept", value: `^.*${MARKDOWN_TYPE}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
+      ],
     },
     { has: [{ type: "header", key: "user-agent", value: `.*(${agentTokens.map(escapeRegex).join("|")}).*` }] },
   ] as const;
