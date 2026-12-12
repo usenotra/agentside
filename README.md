@@ -122,9 +122,9 @@ Mark up the HTML to control what agents read:
 | `<pre>` code blocks, including Shiki output | A fenced block with its line breaks and language |
 | `<nav>` anywhere, `<footer>` outside `<main>`, decorative images without `alt`, scripts, styles, forms and buttons | Left out |
 
-`excludeSelectors: [".cookie-banner", "a.edit-link"]` leaves site chrome out of the markdown without touching the HTML. Pages whose `<meta name="robots">` says `noindex` or `none` get no `.md` and stay out of `llms.txt`; pass `includeNoindex: true` to convert them anyway.
+`excludeSelectors: [".cookie-banner", "a.edit-link"]` leaves site chrome out of the markdown without touching the HTML. Pages whose `<meta name="robots">` says `noindex` or `none` get no `.md` and stay out of `llms.txt`; pass `includeNoindex: true` to convert them anyway. `frontmatter: true` starts each `.md` with the page's `title`, `description` and `url`, so an agent reading the file on its own knows where it came from.
 
-`llms.txt` groups pages into `##` sections by their first path segment, and `llms: { sections: { "/legal": "Legal" } }` overrides a section by path prefix. Pass `normalize: true` to replace typographic Unicode with ASCII. Links and images become absolute when you pass `siteUrl`, and a page that fails to convert fails the build with every failing path listed. `htmlToMarkdown(html, options)` is exported too if you want to convert a single page.
+`llms.txt` links to `llms-full.txt` under its description and groups pages into `##` sections by their first path segment, and `llms: { sections: { "/legal": "Legal" } }` overrides a section by path prefix. Pass `normalize: true` to replace typographic Unicode with ASCII. Links and images become absolute when you pass `siteUrl`, and a page that fails to convert fails the build with every failing path listed. `htmlToMarkdown(html, options)` is exported too if you want to convert a single page.
 
 ### Negotiating at the CDN
 

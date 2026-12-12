@@ -29,11 +29,12 @@ Run it after the framework build, for example `"build": "astro build && bun scri
 | Option | Default | Description |
 | --- | --- | --- |
 | `dir` | required | The folder with the built `.html` files. |
-| `outDir` | `dir` | Where the `.md` files, `llms.txt` and `llms-full.txt` go. |
+| `outDir` | `dir` | Where the `.md` files, `llms.txt`, `llms-full.txt` and any `.html` files rewritten without [agent-only content](#agent-only-content) go. |
 | `selector` | `main`, then `article`, then `body` | The element that holds the page content. |
 | `siteUrl` | | Makes relative links and image sources absolute and prefixes the links in `llms.txt`. |
 | `exclude` | `[]` | Path prefixes to skip, such as `/admin`. |
 | `excludeSelectors` | `[]` | Elements to leave out of the markdown, such as `.cookie-banner` or `a.edit-link`. Uses the same selector syntax as `selector`. |
+| `frontmatter` | `false` | Starts each `.md` file with YAML frontmatter holding the page's `title`, `description` and `url`. See [Frontmatter](#frontmatter). |
 | `includeNoindex` | `false` | Converts pages whose `<meta name="robots">` says `noindex` or `none`, which are skipped otherwise. |
 | `llms` | | `{ title, description?, sections?, order?, links? }` writes `llms.txt` and `llms-full.txt`. Leave it out to skip both. |
 | `normalize` | `false` | Replaces typographic Unicode such as smart quotes and non-breaking spaces with ASCII, like [runtime twins](/routes#unicode-normalization) do. |
@@ -50,7 +51,7 @@ Only the content element is converted, so the header navigation and footer outsi
 | --- | --- |
 | `data-ai-ignore` | The element and everything in it is left out. |
 | `data-ai-content="..."` | The element is replaced by the markdown in the attribute. Useful for charts, widgets and images. |
-| `data-ai-only`, usually with `hidden` | The element is kept in the markdown, even though `hidden` and `aria-hidden="true"` would drop it, and removed from the `.html` file. See [Agent-only content](#agent-only-content). |
+| `data-ai-only`, usually with `hidden` | The element is kept in the markdown, even though `hidden`, `aria-hidden="true"` or a tag like `<nav>` would drop it, and removed from the `.html` file. See [Agent-only content](#agent-only-content). |
 | Elements matching `excludeSelectors` | Left out, like `data-ai-ignore`, for chrome you can't or don't want to mark up. |
 | `<table>` | A GFM table. |
 | `<dl>` | A list of `**term**: definition` items. |
@@ -132,9 +133,27 @@ Some content only helps agents: a summary of an interactive demo, which API to c
 </main>
 ```
 
-The twin includes the paragraph. `prerenderHtml` then rewrites the `.html` file without the marked elements, so they never ship to browsers. Everything else in the file keeps its exact bytes, and files without `data-ai-only` aren't written at all. With a separate `outDir`, the rewritten file goes there and `dir` is left as it was.
+The twin includes the paragraph. `prerenderHtml` then rewrites the `.html` file without the marked elements, so browsers loading the deployed site never get them. Everything else in the file keeps its exact bytes, and files without `data-ai-only` aren't written at all. With a separate `outDir`, the rewritten file goes there and `dir` is left as it was, so deploy `outDir` to keep the marked elements out of the shipped HTML.
+
+Put the marker on the outermost hidden element. Content inside a `hidden` parent that has no `data-ai-only` is dropped with its parent. Scripts, styles, `<svg>` and other tags without readable text stay dropped even when marked.
 
 The rewrite happens in place when `outDir` is `dir`, so run `prerenderHtml` once on fresh build output. A second run would read HTML that no longer has the agent-only content, and the twins would lose it too.
+
+### Frontmatter
+
+An agent that fetches `/pricing.md` directly, or reads a copy of it, can't tell which page it came from. `frontmatter: true` starts each twin with the page's title, description and URL:
+
+```md dist/pricing.md
+---
+title: "Pricing"
+description: "Plans for every team size."
+url: "https://acme.dev/pricing"
+---
+
+# Pricing
+```
+
+Values are quoted, so titles with colons or quotes stay valid YAML, and `description` is left out when the page has none. `llms-full.txt` and the `markdown` that `prerenderHtml` returns don't include the frontmatter, since `llms-full.txt` already starts each page with its `Source:` URL.
 
 To convert a single document, for example in a test or a custom pipeline, call `htmlToMarkdown(html, { selector, siteUrl, excludeSelectors })`. It applies the same rules and returns the markdown string.
 
@@ -142,7 +161,7 @@ To convert a single document, for example in a test or a custom pipeline, call `
 
 With `llms`, `prerenderHtml` also writes two files to `outDir`.
 
-- **`llms.txt`** starts with the title and description and lists every page as a link to its `.md` twin, using the page's `<h1>` (falling back to `<title>`) and `<meta name="description">`.
+- **`llms.txt`** starts with the title, the description and a link to `llms-full.txt`, then lists every page as a link to its `.md` twin, using the page's `<h1>` (falling back to `<title>`) and `<meta name="description">`. Pass `llms: { full: false }` to leave the `llms-full.txt` link out.
 - **`llms-full.txt`** holds every twin in one file, separated by `---`, for agents that want the whole site in one request.
 
 Pages in `llms.txt` are grouped into `##` sections. Top-level pages without children go under "Pages" and the rest are grouped by their first path segment, so `/blog/launch` lands under "Blog" and `/docs/setup` under "Docs". `sections` maps a path prefix to a section title of your own and wins over the default.
@@ -164,6 +183,8 @@ await prerenderHtml({
 
 > Acme sends invoices your customers actually pay.
 
+Every page in one file: [llms-full.txt](https://acme.dev/llms-full.txt)
+
 ## Pages
 
 - [Acme](https://acme.dev/index.md): Invoices your customers actually pay.
@@ -180,7 +201,7 @@ await prerenderHtml({
 - [Terms](https://acme.dev/legal/terms.md)
 ```
 
-`llmsTxt(pages, { title, description?, siteUrl?, sections?, order?, links? })` and `llmsFullTxt(pages, { siteUrl? })` are exported too, so you can build both files from your own list of pages.
+`llmsTxt(pages, { title, description?, siteUrl?, sections?, order?, links?, full? })` and `llmsFullTxt(pages, { siteUrl? })` are exported too, so you can build both files from your own list of pages.
 
 ## Negotiating at the CDN
 

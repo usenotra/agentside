@@ -75,18 +75,36 @@ describe("prerenderHtml", () => {
     expect(await read(dir, "index.md")).toBe("# Acme\n\nWe make anvils.\n");
     expect(await read(dir, "pricing.md")).toBe("# Pricing\n");
     expect(await read(dir, "docs/start.md")).toBe("# Start\n");
-    expect(Bun.file(join(dir, "admin.md")).size).toBe(0);
-    expect(Bun.file(join(dir, "404.md")).size).toBe(0);
+    expect(await Bun.file(join(dir, "admin.md")).exists()).toBe(false);
+    expect(await Bun.file(join(dir, "404.md")).exists()).toBe(false);
 
     const llms = await read(dir, "llms.txt");
     expect(llms).toStartWith("# Acme\n\n> We make anvils.");
     expect(llms).toContain("- [Pricing](https://example.com/pricing.md): Plans and prices");
     expect(llms).toContain("## Docs\n\n- [Start](https://example.com/docs/start.md)");
     expect(llms).not.toContain("admin");
+    expect(llms).toContain("> We make anvils.\n\nEvery page in one file: [llms-full.txt](https://example.com/llms-full.txt)\n\n## ");
 
     const full = await read(dir, "llms-full.txt");
     expect(full).toContain("Source: https://example.com/pricing");
     expect(full).toContain("# Pricing");
+  });
+
+  test("frontmatter: true starts each .md with title, description and url; llms-full.txt and the result stay bare", async () => {
+    const dir = await tempDir();
+    await writeFiles(dir, {
+      "pricing/index.html": `<html><head><meta name="description" content="Plans: \u201cfree\u201d and paid"></head><body><main><h1>Pricing: "Pro"</h1><p>Body</p></main></body></html>`,
+      "docs/start.html": site["docs/start.html"],
+    });
+    const pages = await prerenderHtml({ dir, siteUrl: "https://example.com/", frontmatter: true, normalize: true, llms: { title: "Acme", full: false } });
+
+    expect(await read(dir, "pricing.md")).toBe(
+      `---\ntitle: "Pricing: \\"Pro\\""\ndescription: "Plans: \\"free\\" and paid"\nurl: "https://example.com/pricing"\n---\n\n# Pricing: "Pro"\n\nBody\n`
+    );
+    expect(await read(dir, "docs/start.md")).toBe(`---\ntitle: "Start"\nurl: "https://example.com/docs/start"\n---\n\n# Start\n`);
+    expect(pages.find((page) => page.path === "/pricing")?.markdown).toBe(`# Pricing: "Pro"\n\nBody\n`);
+    expect(await read(dir, "llms-full.txt")).not.toContain("title:");
+    expect(await read(dir, "llms.txt")).not.toContain("llms-full.txt");
   });
 
   test("outDir keeps the HTML directory untouched, and gets the HTML without agent-only content", async () => {
@@ -98,7 +116,7 @@ describe("prerenderHtml", () => {
     expect(await read(outDir, "index.md")).toBe("# Acme\n\nAgent note\n");
     expect(await read(outDir, "index.html")).toBe("<html><body><main><h1>Acme</h1></main></body></html>");
     expect(await read(dir, "index.html")).toBe(marked);
-    expect(Bun.file(join(dir, "index.md")).size).toBe(0);
+    expect(await Bun.file(join(dir, "index.md")).exists()).toBe(false);
   });
 
   test("data-ai-only content goes into the .md and out of the shipped HTML; other pages are not rewritten", async () => {
@@ -133,7 +151,7 @@ describe("prerenderHtml", () => {
       `<html><head><meta name="Robots" content="${robots}"></head><body><main><h1>${title}</h1><p>Converts fine.</p></main></body></html>`;
     const files = {
       "index.html": site["index.html"],
-      "drafts/secret.html": page("noindex, follow", "Secret"),
+      "drafts/secret.html": page("index", "Secret").replace("</head>", `<meta name="robots" content="noindex, follow"></head>`),
       "staging.html": page("NONE", "Staging"),
       "open.html": page("index, nofollow", "Open"),
     };
@@ -142,8 +160,8 @@ describe("prerenderHtml", () => {
     const pages = await prerenderHtml({ dir, llms: { title: "Acme" } });
 
     expect(pages.map((p) => p.path).sort()).toEqual(["/", "/open"]);
-    expect(Bun.file(join(dir, "drafts/secret.md")).size).toBe(0);
-    expect(Bun.file(join(dir, "staging.md")).size).toBe(0);
+    expect(await Bun.file(join(dir, "drafts/secret.md")).exists()).toBe(false);
+    expect(await Bun.file(join(dir, "staging.md")).exists()).toBe(false);
     expect(await read(dir, "open.md")).toBe("# Open\n\nConverts fine.\n");
     const llms = await read(dir, "llms.txt");
     expect(llms).not.toContain("Secret");

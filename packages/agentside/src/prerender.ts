@@ -6,7 +6,7 @@ import { Effect, Result } from "effect";
 import { make } from "./core.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
 import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
-import { llmsFullTxt, llmsTxt } from "./llms.js";
+import { base, llmsFullTxt, llmsTxt } from "./llms.js";
 import { normalizeUnicode, toMarkdownPath } from "./text.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
 
@@ -53,6 +53,12 @@ function failOnErrors<A, E extends { readonly _tag: string; readonly message?: s
 function pagePath(file: string) {
   const path = `/${file.split(sep).join("/")}`.replace(/\/index\.html$/, "").replace(/\.html$/, "");
   return path === "" ? "/" : path;
+}
+
+function frontmatter(fields: Readonly<Record<string, string>>) {
+  // JSON strings are valid YAML double-quoted scalars, so titles with colons or quotes stay intact.
+  const lines = Object.entries(fields).flatMap(([key, value]) => (value ? [`${key}: ${JSON.stringify(value)}`] : []));
+  return `---\n${lines.join("\n")}\n---\n\n`;
 }
 
 function isExcluded(path: string, exclude: readonly string[]) {
@@ -103,9 +109,15 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
       try: () => htmlToMarkdown(html, options),
       catch: (cause) => new RenderFailed({ path, cause }),
     });
-    const markdown = options.normalize ? normalizeUnicode(converted) : converted;
-    yield* writeText(join(outDir, toMarkdownPath(path)), markdown);
-    return { path, ...readMeta(html), markdown } satisfies PrerenderedPage;
+    const text = (value: string) => (options.normalize ? normalizeUnicode(value) : value);
+    const markdown = text(converted);
+    const meta = readMeta(html);
+    // Only the file gets frontmatter; the returned markdown (and so llms-full.txt) stays the bare page.
+    const header = options.frontmatter
+      ? frontmatter({ title: text(meta.title), description: text(meta.description), url: `${base(options.siteUrl)}${path}` })
+      : "";
+    yield* writeText(join(outDir, toMarkdownPath(path)), header + markdown);
+    return { path, ...meta, markdown } satisfies PrerenderedPage;
   });
 
   const results = yield* Effect.forEach(
@@ -124,7 +136,7 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
     );
 
   if (options.llms) {
-    yield* writeText(join(outDir, "llms.txt"), llmsTxt(pages, { ...options.llms, siteUrl: options.siteUrl }));
+    yield* writeText(join(outDir, "llms.txt"), llmsTxt(pages, { ...options.llms, full: options.llms.full ?? true, siteUrl: options.siteUrl }));
     yield* writeText(join(outDir, "llms-full.txt"), llmsFullTxt(pages, { siteUrl: options.siteUrl }));
   }
   return pages;

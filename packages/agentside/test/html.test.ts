@@ -20,8 +20,9 @@ test("data-ai-only keeps hidden agent-only content in the markdown, inside <main
     <div hidden data-ai-only><p>Only agents read this.</p></div>
     <p>Visible <span aria-hidden="true" data-ai-only>(for agents)</span></p>
     <div hidden>still hidden</div><div hidden data-ai-only data-ai-ignore>ignore wins</div>
+    <nav data-ai-only><p>Agent nav</p></nav><nav>Site nav</nav><script data-ai-only>track()</script>
   </main>`;
-  expect(htmlToMarkdown(html)).toBe("# Title\n\nOnly agents read this.\n\nVisible (for agents)\n");
+  expect(htmlToMarkdown(html)).toBe("# Title\n\nOnly agents read this.\n\nVisible (for agents)\n\nAgent nav\n");
 });
 
 test("excludeSelectors drops site chrome inside <main>, with the selector syntax and its error", () => {

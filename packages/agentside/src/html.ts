@@ -355,13 +355,16 @@ function blocks(element: Element, context: Context): string[] {
 }
 
 const AGENT_ONLY = "data-ai-only";
+// Tags whose content is never readable text, so `data-ai-only` can't bring them back.
+const OPAQUE = new Set(["script", "style", "noscript", "template", "svg", "iframe", "math", "textarea", "head"]);
 
 function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
-  if (DROP.has(element.tag)) return true;
   if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
-  // Agent-only content is usually `hidden` from browsers, which is exactly why it has to stay in the markdown.
-  const hidden = Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true";
-  if (hidden && !Object.hasOwn(element.attrs, AGENT_ONLY)) return true;
+  // Agent-only content is usually `hidden` from browsers, which is exactly why it has to stay in the markdown. The
+  // marker also wins over tags dropped by default, like a `<nav>` or `<dialog>` written for agents.
+  if (Object.hasOwn(element.attrs, AGENT_ONLY)) return OPAQUE.has(element.tag);
+  if (DROP.has(element.tag)) return true;
+  if (Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true") return true;
   return element.tag === "img" && !(element.attrs["alt"] ?? "").trim();
 }
 
@@ -461,9 +464,11 @@ export function readMeta(html: string) {
 }
 
 export function isNoindex(html: string) {
-  const robots = find(parse(html), (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
-  const directives = (robots?.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
-  return directives.includes("noindex") || directives.includes("none");
+  const robots = findAll(parse(html), (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
+  return robots.some((node) => {
+    const directives = (node.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
+    return directives.includes("noindex") || directives.includes("none");
+  });
 }
 
 /** The HTML without its `data-ai-only` elements, byte for byte otherwise, or `undefined` when it has none. */

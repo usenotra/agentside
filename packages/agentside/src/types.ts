@@ -102,6 +102,8 @@ export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
   readonly normalize?: boolean;
   /** Also convert pages whose `<meta name="robots">` says `noindex` or `none`. Defaults to `false`. */
   readonly includeNoindex?: boolean;
+  /** Start each `.md` file with YAML frontmatter: the page's `title`, `description` and `url`. Defaults to `false`. */
+  readonly frontmatter?: boolean;
 }
 
 export interface LlmsLink {
@@ -117,6 +119,8 @@ export interface LlmsOptions {
   readonly sections?: Readonly<Record<string, string>> | undefined;
   readonly order?: readonly string[] | undefined;
   readonly links?: Readonly<Record<string, readonly LlmsLink[]>> | undefined;
+  /** Link to `llms-full.txt` under the description. `prerenderHtml` defaults it to `true`, `llmsTxt` to `false`. */
+  readonly full?: boolean | undefined;
 }
 
 export interface PrerenderedPage {
