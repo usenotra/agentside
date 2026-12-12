@@ -3,6 +3,7 @@ import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
 import { make, markdownResponse } from "./core.js";
+export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
 import { staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";

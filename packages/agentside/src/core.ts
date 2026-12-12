@@ -7,6 +7,24 @@ import type { Agent, AgentsideConfig, LocalSource, RemoteSource, RenderContext, 
 
 export const CONTROL = "control";
 
+export const TRACKING_PARAMS: readonly string[] = [
+  "utm_*",
+  "gclid",
+  "gbraid",
+  "wbraid",
+  "dclid",
+  "fbclid",
+  "msclkid",
+  "yclid",
+  "twclid",
+  "ttclid",
+  "li_fat_id",
+  "mc_cid",
+  "mc_eid",
+  "_ga",
+  "_gl",
+];
+
 interface ParamRoute {
   readonly pattern: string;
   readonly regex: RegExp;
@@ -31,15 +49,28 @@ class Key implements Equal.Equal {
   constructor(
     readonly path: string,
     readonly variant: string,
+    readonly query: string,
     readonly source: Source,
     readonly context: RenderContext
   ) {}
   [Equal.symbol](that: unknown) {
-    return that instanceof Key && that.path === this.path && that.variant === this.variant;
+    return that instanceof Key && that.path === this.path && that.variant === this.variant && that.query === this.query;
   }
   [Hash.symbol]() {
-    return Hash.string(`${this.variant}\0${this.path}`);
+    return Hash.string(`${this.variant}\0${this.path}\0${this.query}`);
   }
+}
+
+function compileIgnoredParams(names: readonly string[]) {
+  const exact = new Set(names.filter((name) => !name.endsWith("*")));
+  const prefixes = names.filter((name) => name.endsWith("*")).map((name) => name.slice(0, -1));
+  return (name: string) => exact.has(name) || prefixes.some((prefix) => name.startsWith(prefix));
+}
+
+function usesQuery(source: Source) {
+  if (typeof source === "string") return false;
+  if (typeof source === "function") return true;
+  return typeof source.url === "function";
 }
 
 function compileParamRoute(pattern: string, source: Source): ParamRoute {
@@ -147,6 +178,13 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return { body, tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
   });
 
+  const isIgnored = compileIgnoredParams((config.cache || undefined)?.ignoreParams ?? TRACKING_PARAMS);
+  const cacheQuery = (searchParams: URLSearchParams) => {
+    const kept = new URLSearchParams([...searchParams].filter(([name]) => !isIgnored(name)));
+    kept.sort();
+    return kept.toString();
+  };
+
   const ttl = config.cache === false ? 0 : (config.cache?.ttlMs ?? 300_000);
   const cache =
     config.cache === false
@@ -187,14 +225,17 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   const serve = Effect.fnUntraced(function* (path: string, request: Request, agent: Agent | null) {
     const found = match(path);
     if (!found) return yield* new NotFound({ path });
-    const context: RenderContext = { path, params: found.params, request, agent };
+    const { searchParams } = new URL(request.url);
+    const context: RenderContext = { path, params: found.params, searchParams, request, agent };
+    const query = cacheQuery(searchParams);
+    const key = (id: string, source: Source) => new Key(path, id, usesQuery(source) ? query : "", source, context);
     const variant = variants[found.pattern]?.find((candidate) => matchesAgent(candidate, agent));
-    const control = load(new Key(path, CONTROL, found.source, context)).pipe(
+    const control = load(key(CONTROL, found.source)).pipe(
       Effect.map((result): Served => ({ ...result, variant: CONTROL }))
     );
     if (!variant) return yield* control;
 
-    return yield* load(new Key(path, variant.id, variant.source, context)).pipe(
+    return yield* load(key(variant.id, variant.source)).pipe(
       Effect.map((result): Served => ({ ...result, variant: variant.id })),
       Effect.catch((error) => Effect.andThen(Effect.sync(() => config.onError?.(error, path)), control))
     );

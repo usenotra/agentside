@@ -34,14 +34,15 @@ A function receives a `RenderContext` and returns markdown, `null` or `undefined
 interface RenderContext {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
+  readonly searchParams: URLSearchParams;
   readonly request: Request;
   readonly agent: Agent | null;
 }
 ```
 
-`path` is the page path without `.md` or a trailing slash. `agent` is the detected AI agent, or `null` when the request came from a client that asked for markdown without a known user agent. A thrown error or a rejected promise becomes a `RenderFailed` error.
+`path` is the page path without `.md` or a trailing slash. `searchParams` is the request's query string. `agent` is the detected AI agent, or `null` when the request came from a client that asked for markdown without a known user agent. A thrown error or a rejected promise becomes a `RenderFailed` error.
 
-Twins are cached per path and variant, not per request. If a function reads `request` or `agent` to build different output, give each output its own [variant](/variants) or turn the [cache](/caching) off.
+Twins are cached per path, variant and [query string](/caching#query-strings), not per request. If a function reads headers, cookies or `agent` to build different output, give each output its own [variant](/variants) or turn the [cache](/caching) off.
 
 ## Returning null
 

@@ -18,19 +18,52 @@ agentside({
 | --- | --- | --- |
 | `cache.ttlMs` | `300000` | How long a successful render stays cached, in milliseconds. |
 | `cache.capacity` | `1000` | The maximum number of cached twins. |
+| `cache.ignoreParams` | `TRACKING_PARAMS` | Query params left out of the cache key. A name ending in `*` matches every param with that prefix. See [Query strings](#query-strings). |
 | `cache: false` | | Render on every request. |
 
 ## What is cached
 
 - **Successes only.** Errors and missing twins expire immediately, so a failing source is retried on the next request.
-- **Per path and variant.** `/pricing` for the control and `/pricing` for `pricing-openai` are separate entries. The request itself is not part of the key.
+- **Per path, variant and query string.** `/pricing` for the control and `/pricing` for `pricing-openai` are separate entries, and so are `/search.md?q=a` and `/search.md?q=b`. Headers, cookies and the rest of the request are not part of the key.
 - **Concurrent requests share one render.** When ten agents ask for the same uncached twin at once, the source runs once and all ten get its result.
 
 The `cached` field of each [`ServeEvent`](/variants#exposure-events) tells you whether a response came from the cache.
 
+## Query strings
+
+Functions and `remote()` sources whose URL is a function get one entry per query string, and read it from `searchParams` on the [`RenderContext`](/routes#local-functions):
+
+```ts
+agentside({
+  routes: {
+    "/search": ({ searchParams }) => renderResults(searchParams.get("q")),
+  },
+});
+```
+
+The query is normalized before it becomes part of the key:
+
+- **Params are sorted by name**, so `?a=1&b=2` and `?b=2&a=1` share an entry. Repeated params keep their order, because `?tag=x&tag=y` and `?tag=y&tag=x` can mean different things.
+- **Tracking params are dropped.** Links shared on social media and in ads carry params such as `utm_source` or `fbclid` that never change the page. Keeping them would give every click its own entry and render the same twin again and again. The default list, exported as `TRACKING_PARAMS`, is `utm_*`, `gclid`, `gbraid`, `wbraid`, `dclid`, `fbclid`, `msclkid`, `yclid`, `twclid`, `ttclid`, `li_fat_id`, `mc_cid`, `mc_eid`, `_ga` and `_gl`.
+
+Dropped params are only left out of the key. Your source still sees them on `searchParams` and `request`, but it shares its output with requests that don't carry them. If a source builds its output from a tracking param, or you want to drop more params, set `cache.ignoreParams`. It replaces the default list, so spread `TRACKING_PARAMS` to extend it, or pass `[]` to keep every param in the key.
+
+```ts
+import { agentside, TRACKING_PARAMS } from "@usenotra/agentside";
+
+agentside({
+  routes,
+  cache: { ignoreParams: [...TRACKING_PARAMS, "ref", "session_*"] },
+});
+```
+
+String sources and `remote()` sources with a fixed URL can't depend on the query, so they keep one entry per path and variant whatever the query is.
+
+The pages listed in `/llms.txt` and `/llms-full.txt` are loaded without a query, so they share their entries with plain `.md` requests.
+
 ## Output that depends on the request
 
-Because the request is not part of the cache key, the first request to a path decides what the next ones get until the entry expires. When a source reads headers, cookies or the agent to build its output, model each output as a [variant](/variants) or set `cache: false`.
+Apart from the query string, the request is not part of the cache key, so the first request to a path and query decides what the next ones get until the entry expires. When a source reads headers, cookies or the agent to build its output, model each output as a [variant](/variants) or set `cache: false`.
 
 ## HTTP caching
 

@@ -28,6 +28,7 @@ export interface AgentsOptions {
 export interface RenderContext {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
+  readonly searchParams: URLSearchParams;
   readonly request: Request;
   readonly agent: Agent | null;
 }
@@ -70,7 +71,7 @@ export interface AgentsideConfig {
   readonly skip?: readonly string[];
   /** Which user agents get markdown on ordinary URLs. `false` turns user agent detection off. */
   readonly agents?: AgentsOptions | false;
-  readonly cache?: { readonly ttlMs?: number; readonly capacity?: number } | false;
+  readonly cache?: { readonly ttlMs?: number; readonly capacity?: number; readonly ignoreParams?: readonly string[] } | false;
   readonly timeoutMs?: number;
   readonly retries?: number;
   readonly cacheControl?: string;
