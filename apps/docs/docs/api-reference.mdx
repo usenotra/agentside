@@ -25,7 +25,7 @@ function agentside(config: AgentsideConfig): {
 | `accept` | `"contains" \| "q-value"` | `"contains"` | `"contains"` serves markdown whenever `Accept` mentions `text/markdown` or `text/x-markdown` without `q=0`, matching CDN rules that can't parse q-values. `"q-value"` weighs q-values strictly. See [Content negotiation](/negotiation#the-accept-header). |
 | `skip` | `string[]` | `[]` | Path prefixes that `handle` never touches, including their `.md` URLs (`/pricing` also covers `/pricing.md`). |
 | `agents` | `AgentsOptions \| false` | built-in list | Which user agents get markdown: `{ defaults?, include?, exclude? }`, or `false` to turn user agent detection off. See [Agent detection](/negotiation#choosing-which-agents-get-markdown). |
-| `cache` | `{ ttlMs?, capacity? } \| false` | `{ ttlMs: 300000, capacity: 1000 }` | In-memory cache settings. See [Caching](/caching). |
+| `cache` | `{ ttlMs?, capacity?, queryParams?, ignoreParams? } \| false` | `{ ttlMs: 300000, capacity: 1000, ignoreParams: TRACKING_PARAMS }` | In-memory cache settings. `queryParams` limits the query params in the cache key and in `searchParams` to the listed ones, and `ignoreParams` drops the listed ones. A trailing `*` matches a prefix. See [Caching](/caching#query-strings). |
 | `timeoutMs` | `number` | `5000` | Timeout for each source load, including retries. |
 | `retries` | `number` | `2` | Retries for remote and HTML sources on network errors and `408`, `429`, `500`, `502`, `503` and `504` responses. |
 | `cacheControl` | `string` | `"public, max-age=3600"` | `Cache-Control` for markdown responses. |
@@ -101,6 +101,7 @@ interface AgentsOptions {
 interface RenderContext {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
+  readonly searchParams: URLSearchParams;
   readonly request: Request;
   readonly agent: Agent | null;
 }
@@ -121,6 +122,7 @@ interface ServeEvent {
 | --- | --- | --- |
 | `detectAgent` | `(userAgent: string \| null \| undefined) => Agent \| null` | Detects a known AI agent from a user agent. |
 | `KNOWN_AGENTS` | `readonly Agent[]` | Every agent `detectAgent` recognizes. |
+| `TRACKING_PARAMS` | `readonly string[]` | The query params left out of the cache key by default. See [Caching](/caching#query-strings). |
 | `createAgentDetector` | `(options?: AgentsOptions) => AgentDetector` | Builds a detector with extra or excluded agents. Returns `{ detect, agents, pattern }`. |
 | `negotiateFormat` | `(accept: string \| null \| undefined, mode?: "q-value" \| "contains") => Format \| null` | Picks markdown or HTML from an `Accept` header, or `null` when neither is acceptable. `mode` defaults to `"q-value"`. |
 | `toMarkdownPath` | `(pathname: string) => string` | Maps a page path to its twin URL, `/pricing` to `/pricing.md` and `/` to `/index.md`. |
@@ -141,6 +143,7 @@ interface ServeEvent {
 | `make(config)` | The Effect program behind `agentside()`, returning `{ match, serve }`. Requires an `HttpClient`. |
 | `markdownResponse(body, config, status?, extra?, tokens?)` | Builds a markdown `Response` with Agentside's headers, including `X-Robots-Tag: noindex` unless `config.noindex` is `false`. |
 | `CONTROL` | `"control"` |
+| `TRACKING_PARAMS` | The query params left out of the cache key by default. |
 | `Interface`, `Match`, `Served` | The service shape and the types returned by `match` and `serve`. |
 | `prerender`, `prerenderHtml`, `applyVercelBuildOutput` | The Effect versions of the build helpers. |
 | Errors | `NotFound`, `RenderFailed`, `RemoteFailed`, `SourceTimeout`, `ServeError`, `InvalidConfig`, `FileFailed`, `PrerenderFailed` |

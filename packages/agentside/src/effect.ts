@@ -1,4 +1,4 @@
-export { Agentside, CONTROL, type Interface, layer, layerFetch, make, markdownResponse, type Match, type Served } from "./core.js";
+export { Agentside, CONTROL, type Interface, layer, layerFetch, make, markdownResponse, type Match, type Served, TRACKING_PARAMS } from "./core.js";
 export {
   InvalidConfig,
   NotFound,
