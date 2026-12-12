@@ -51,6 +51,7 @@ export type BenchmarkCell = string | { before?: string; code: string; after?: st
 export interface BenchmarkRow {
   scenario: string;
   cells: readonly BenchmarkCell[];
+  best?: number;
 }
 
 export interface HttpExchangeProps {

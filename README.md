@@ -46,30 +46,36 @@ Agentside does what [Dualmark](https://github.com/dodopayments/dualmark) does, w
 - **Not tied to Next.js.** One fetch-standard handler for TanStack Start, Astro, Hono, Next.js middleware, Bun and Workers.
 - **Typed errors.** `@usenotra/agentside/effect` exposes the Effect program and its `NotFound`, `RenderFailed`, `RemoteFailed` and `SourceTimeout` errors.
 
+Coming from Gauge's agent-readable instead? See [Migrating from agent-readable](https://useagentside.com/docs/migrating-from-agent-readable).
+
 ## Benchmarks
 
-`bun run bench` compares the current agentside with `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.5 (Apple M5). Lower is better.
+`bun run bench` compares the current agentside with [agent-readable](https://github.com/gauge-sh/agent-readable) 0.5.0 (runtime handler, `userAgents: true`) and `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.5 (Apple M5). Lower is better.
 
-| Scenario | Dualmark | Agentside | Speedup |
+| Scenario | Dualmark | agent-readable | Agentside |
 | --- | --- | --- | --- |
-| Agent detection, browser user agent | 508 ns | 132 ns | 3.8x |
-| Agent detection, AI bot user agent | 517 ns | 47 ns | 11.0x |
-| Accept negotiation, browser header | 438 ns | 221 ns | 2.0x |
-| Unicode normalisation, 5 KB of markdown | 21.8 µs | 6.7 µs | 3.3x |
-| Browser request that gets HTML | 1.83 µs | 1.36 µs | 1.3x |
-| Agent request, route 200 of 200 | 38.3 µs | 2.94 µs (15.6 µs without cache) | 13.0x |
-| `.md` request on a parameterised route | 36.7 µs | 2.37 µs (15.4 µs without cache) | 15.5x |
+| Agent detection, browser user agent | 568 ns | 346 ns | 181 ns |
+| Agent detection, AI bot user agent | 532 ns | 333 ns | 193 ns |
+| Accept negotiation, browser header | 445 ns | 389 ns | 220 ns |
+| Unicode normalisation, 5 KB of markdown | 21.7 µs | not supported | 2.9 µs |
+| Browser request that gets HTML | 1.83 µs | 2.39 µs | 1.74 µs |
+| Agent request, route 200 of 200 | 37.4 µs | 2.13 µs | 2.05 µs (11.8 µs without cache) |
+| `.md` request on a parameterised route | 36.3 µs | 2.00 µs | 1.58 µs (12.0 µs without cache) |
+
+The detection rows give every iteration a different user agent, the real one plus a counter suffix that matches no pattern, so no library can reuse a result from a repeated input.
+
+A cache hit skips Effect entirely and answers from a plain map. Without the cache agent-readable is faster, since it returns the resolver's string as it is, with no Unicode normalisation, token count, variants or fallback to the HTML page when the resolver fails.
 
 Agentside checks about 90 agent patterns to Dualmark's 24. A browser user agent has to be ruled out against all of them, which is why that row is the closest.
 
 Failure behaviour from the same script:
 
-| Situation | Dualmark | Agentside |
-| --- | --- | --- |
-| Agent requests a page whose render throws | throws | HTML page (200) |
-| Agent requests a page with no markdown twin | 404 | HTML page (200) |
-| `.md` request whose render throws | throws | 503 markdown with `Retry-After` |
-| `.md` request whose remote source hangs | not supported | 503 after the timeout |
+| Situation | Dualmark | agent-readable | Agentside |
+| --- | --- | --- | --- |
+| Agent requests a page whose render throws | throws | throws | HTML page (200) |
+| Agent requests a page with no markdown twin | 404 | 404 | HTML page (200) |
+| `.md` request whose render throws | throws | throws | 503 markdown with `Retry-After` |
+| `.md` request whose remote source hangs | not supported | not supported | 503 after the timeout |
 
 ### HTML to markdown
 

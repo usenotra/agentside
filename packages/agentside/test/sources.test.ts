@@ -338,3 +338,88 @@ test("normalize replaces typographic Unicode unless turned off", async () => {
   expect((await serve({ routes }, "/r.md")).body).toBe('"Starter" - EUR 29...');
   expect((await serve({ routes, normalize: false }, "/r.md")).body).toBe("“Starter” – €29…");
 });
+
+describe("cache hits", () => {
+  const page = (twins: ReturnType<typeof agentside>, path: string, init: RequestInit = {}) =>
+    twins.handle(new Request(`https://example.com${path}`, init), async () => new Response("html"));
+
+  test("repeat requests for the control and a variant each keep their own body and headers", async () => {
+    let renders = 0;
+    const events: ServeEvent[] = [];
+    const twins = agentside({
+      routes: { "/p": () => `# control ${++renders}` },
+      variants: { "/p": [{ id: "openai", vendors: ["OpenAI"], source: () => `# openai ${++renders}` }] },
+      onServe: (event) => events.push(event),
+    });
+    for (let i = 0; i < 3; i++) {
+      const variant = await page(twins, "/p", { headers: { "user-agent": GPTBOT } });
+      expect(await variant.text()).toBe("# openai 1");
+      expect(variant.headers.get("x-agentside-variant")).toBe("openai");
+      expect(variant.headers.get("x-robots-tag")).toBeNull();
+      const control = await page(twins, "/p.md");
+      expect(await control.text()).toBe("# control 2");
+      expect(control.headers.get("x-agentside-variant")).toBe("control");
+      expect(control.headers.get("x-robots-tag")).toBe("noindex");
+      expect(control.headers.get("x-markdown-tokens")).toBe("3");
+      expect(control.headers.get("link")).toBe('<https://example.com/p>; rel="canonical"');
+    }
+    expect(renders).toBe(2);
+    expect(events.map((event) => event.cached)).toEqual([false, false, true, true, true, true]);
+  });
+
+  test("a hit answers HEAD with no body", async () => {
+    const twins = agentside({ routes: { "/p": () => "# P" } });
+    await page(twins, "/p.md");
+    const head = await page(twins, "/p.md", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+  });
+
+  test("an entry renders again once its ttl has passed", async () => {
+    let renders = 0;
+    const twins = agentside({ routes: { "/p": () => `# ${++renders}` }, cache: { ttlMs: 20 } });
+    expect(await (await page(twins, "/p.md")).text()).toBe("# 1");
+    expect(await (await page(twins, "/p.md")).text()).toBe("# 1");
+    await Bun.sleep(40);
+    expect(await (await page(twins, "/p.md")).text()).toBe("# 2");
+  });
+
+  test("capacity bounds how many entries stay cached", async () => {
+    let renders = 0;
+    const twins = agentside({ routes: { "/[slug]": ({ params }) => `# ${params.slug} ${++renders}` }, cache: { capacity: 2 } });
+    for (const slug of ["a", "b", "c", "a"]) await page(twins, `/${slug}.md`);
+    expect(renders).toBe(4);
+  });
+
+  test("a failing variant is not cached and falls back to the control each time", async () => {
+    let variantCalls = 0;
+    const twins = agentside({
+      routes: { "/p": "# control" },
+      variants: {
+        "/p": [
+          {
+            id: "openai",
+            vendors: ["OpenAI"],
+            source: () => {
+              variantCalls++;
+              throw new Error("down");
+            },
+          },
+        ],
+      },
+      onError: () => {},
+    });
+    for (let i = 0; i < 2; i++) {
+      const response = await page(twins, "/p", { headers: { "user-agent": GPTBOT } });
+      expect(await response.text()).toBe("# control");
+      expect(response.headers.get("x-agentside-variant")).toBe("control");
+    }
+    expect(variantCalls).toBe(2);
+  });
+});
+
+test("a variant cannot reuse the reserved control id", () => {
+  expect(() => agentside({ routes: { "/p": "# P" }, variants: { "/p": [{ id: "control", agents: ["GPTBot"], source: "# V" }] } })).toThrow(
+    /"control" is reserved/
+  );
+});

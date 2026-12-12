@@ -12,7 +12,11 @@ const REPLACEMENTS: Record<string, string> = {
   "₸": "KZT ", "₦": "NGN ", "₱": "PHP ", "฿": "THB ",
 };
 
-const PATTERN = new RegExp(`[${Object.keys(REPLACEMENTS).join("")}]|[\\u{1D5D4}-\\u{1D607}\\u{1D7EC}-\\u{1D7F5}]`, "gu");
+const escapeChar = (char: string) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
+const PATTERN = new RegExp(
+  `[${Object.keys(REPLACEMENTS).map(escapeChar).join("")}]|\\uD835[\\uDDD4-\\uDE07\\uDFEC-\\uDFF5]`,
+  "g"
+);
 const FAST_CHECK = /[^\x00-\x7F]/;
 
 function replace(char: string) {
@@ -30,12 +34,12 @@ export function normalizeUnicode(text: string): string {
 
 export function estimateTokens(text: string): number {
   let count = 0;
-  let inWord = false;
-  for (let i = 0; i < text.length; i++) {
+  let afterSpace = true;
+  for (let i = 0, length = text.length; i < length; i++) {
     const c = text.charCodeAt(i);
-    const space = c === 32 || (c >= 9 && c <= 13);
-    if (!space && !inWord) count++;
-    inWord = !space;
+    const space = c === 32 || (c <= 13 && c >= 9);
+    if (afterSpace && !space) count++;
+    afterSpace = space;
   }
   return count;
 }

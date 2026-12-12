@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
-import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse, queryFilter } from "./core.js";
+import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse, queryFilter, type Served } from "./core.js";
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
@@ -75,13 +75,13 @@ export function agentside(config: AgentsideConfig) {
     !pathname.endsWith(".md") &&
     (ASSET_EXTENSION.test(pathname) || RESERVED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)));
   const linkParams = queryFilter(config);
-  const linkSearch = (request: Request) => {
-    const search = linkParams(new URL(request.url).searchParams).toString();
+  const linkSearch = (url: URL) => {
+    const search = linkParams(url.searchParams).toString();
     return search ? `?${search}` : "";
   };
   const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
   const llms = config.llms || null;
-  const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
+  const origin = (request: Request, url?: URL) => (config.siteUrl ?? (url ?? new URL(request.url)).origin).replace(/\/+$/, "");
 
   const twinRedirect = (pathname: string) => {
     const slash = /^(.*?)\/+\.md$/.exec(pathname);
@@ -113,39 +113,51 @@ export function agentside(config: AgentsideConfig) {
 
   const errorCache = typeof config.cacheControl === "function" ? {} : NO_STORE;
 
-  const respond = Effect.fnUntraced(function* (
-    request: Request,
-    pathname: string,
-    agent: Agent | null,
-    onPageUrl: boolean
-  ) {
-    const started = performance.now();
-    const path = toPagePath(pathname);
-    // A twin on its own .md URL is a duplicate, so it keeps noindex. A twin served on the page URL is the page
-    // itself for AI search crawlers such as OAI-SearchBot, and a crawler that honors the header could drop the
-    // page from its index, so it only gets noindex when the config asks for it explicitly with `noindex: true`.
-    // The header is removed afterwards instead of copying the config, so getters on it keep working.
-    const markdown = (body: string, status: number, extra?: Record<string, string>, tokens?: number, variant: string | null = null) => {
+  // A twin on its own .md URL is a duplicate, so it keeps noindex. A twin served on the page URL is the page
+  // itself for AI search crawlers such as OAI-SearchBot, and a crawler that honors the header could drop the
+  // page from its index, so it only gets noindex when the config asks for it explicitly with `noindex: true`.
+  // The header is removed afterwards instead of copying the config, so getters on it keep working.
+  const markdownFor = (path: string, onPageUrl: boolean) =>
+    (body: string, status: number, extra?: Record<string, string>, tokens?: number, variant: string | null = null) => {
       const response = markdownResponse(body, config, status, extra, tokens, { path, variant });
       if (onPageUrl && config.noindex !== true) response.headers.delete("X-Robots-Tag");
       return response;
     };
+
+  const served = (
+    request: Request,
+    url: URL,
+    path: string,
+    agent: Agent | null,
+    onPageUrl: boolean,
+    started: number,
+    { body, tokens, variant, cached }: Served
+  ) => {
+    config.onServe?.({ path, variant, agent, status: 200, cached, durationMs: performance.now() - started });
+    return markdownFor(path, onPageUrl)(
+      request.method === "HEAD" ? "" : body,
+      200,
+      {
+        "X-Agentside-Variant": variant,
+        Link: llms ? `<${origin(request, url)}${path}>; rel="canonical", ${LLMS_LINK}` : `<${origin(request, url)}${path}>; rel="canonical"`,
+      },
+      tokens,
+      variant
+    );
+  };
+
+  const respond = Effect.fnUntraced(function* (
+    request: Request,
+    url: URL,
+    path: string,
+    agent: Agent | null,
+    onPageUrl: boolean,
+    started: number
+  ) {
+    const markdown = markdownFor(path, onPageUrl);
     return yield* service.serve(path, request, agent).pipe(
       Effect.matchEffect({
-        onSuccess: ({ body, tokens, variant, cached }) =>
-          Effect.sync(() => {
-            config.onServe?.({ path, variant, agent, status: 200, cached, durationMs: performance.now() - started });
-            return markdown(
-              request.method === "HEAD" ? "" : body,
-              200,
-              {
-                "X-Agentside-Variant": variant,
-                Link: [`<${origin(request)}${path}>; rel="canonical"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
-              },
-              tokens,
-              variant
-            );
-          }),
+        onSuccess: (result) => Effect.sync(() => served(request, url, path, agent, onPageUrl, started, result)),
         onFailure: (error) =>
           Effect.sync(() => {
             if (error._tag === "NotFound") return markdown(request.method === "HEAD" || onPageUrl ? "" : notFoundBody(request, path), 404, errorCache);
@@ -159,12 +171,19 @@ export function agentside(config: AgentsideConfig) {
     );
   });
 
-  const render = (
+  const render = async (
     request: Request,
+    url: URL,
     pathname: string,
     onPageUrl: boolean,
     agent = detect(request.headers.get("user-agent"))
-  ) => Effect.runPromise(respond(request, pathname, agent, onPageUrl));
+  ) => {
+    const started = performance.now();
+    const path = toPagePath(pathname);
+    const hit = service.peek(path, url.search, agent);
+    if (hit) return served(request, url, path, agent, onPageUrl, started, hit);
+    return Effect.runPromise(respond(request, url, path, agent, onPageUrl, started));
+  };
 
   const llmsPages = async (request: Request, options: NonNullable<typeof llms>) => {
     const paths = typeof options.paths === "function" ? await options.paths(request) : (options.paths ?? staticRoutePaths(config.routes));
@@ -207,14 +226,18 @@ export function agentside(config: AgentsideConfig) {
   };
 
   return {
-    serve: (request: Request, pathname = new URL(request.url).pathname) => render(request, pathname, false),
+    serve: (request: Request, pathname?: string) => {
+      const url = new URL(request.url);
+      return render(request, url, pathname ?? url.pathname, false);
+    },
 
     async handle(request: Request, next: () => Promise<Response>): Promise<Response> {
       if (!SERVABLE_METHODS.has(request.method)) return next();
       if (request.headers.has(HTML_FETCH_HEADER)) {
         return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
       }
-      const { pathname, search } = new URL(request.url);
+      const url = new URL(request.url);
+      const { pathname, search } = url;
       if (isSkipped(pathname)) return next();
 
       if (llms && (pathname === "/llms.txt" || pathname === "/llms-full.txt")) {
@@ -232,14 +255,14 @@ export function agentside(config: AgentsideConfig) {
       if (matched.pattern.includes("[") && isReserved(pathname)) return next();
 
       if (pathname.endsWith(".md")) {
-        return render(request, pathname, false);
+        return render(request, url, pathname, false);
       }
 
       const accept = request.headers.get("accept");
       const format = negotiateFormat(accept, config.accept ?? "contains");
       const agent = detect(request.headers.get("user-agent"));
       if (format === "markdown" || agent) {
-        const response = await render(request, pathname, true, agent);
+        const response = await render(request, url, pathname, true, agent);
         if (response.ok) return response;
         requestHtml(request);
         return setHeaders(await next(), { Vary: "Accept, User-Agent" });
@@ -258,7 +281,7 @@ export function agentside(config: AgentsideConfig) {
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname)}${linkSearch(request)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: [`<${toMarkdownPath(pathname)}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },

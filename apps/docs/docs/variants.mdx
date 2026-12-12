@@ -35,7 +35,7 @@ The key in `variants` is the route pattern, exactly as written in `routes`, so `
 | `vendors` | The agent vendor is in the list, compared case insensitively. |
 | `purposes` | The agent purpose is in the list. |
 
-A variant matches when any of its fields match. Requests without a known AI agent, such as a client that only sends `Accept: text/markdown`, always get the control. A variant's `source` accepts everything a route accepts: a string, a function or `remote()`.
+The id `control` is reserved for the route's own source, and `agentside()` throws if a variant uses it. A variant matches when any of its fields match. Requests without a known AI agent, such as a client that only sends `Accept: text/markdown`, always get the control. A variant's `source` accepts everything a route accepts: a string, a function or `remote()`.
 
 Order variants from most to least specific because the first match wins. In the example above ChatGPT-User gets `pricing-openai`, PerplexityBot gets `pricing-search` and Claude-User gets `pricing-claude-user`.
 
