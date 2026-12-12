@@ -1,11 +1,11 @@
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
 import { make, markdownResponse } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
-import { toMarkdownPath, toPagePath } from "./text.js";
+import { staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";
 import type { Agent, AgentsideConfig, PrerenderedPage, RemoteSource, RenderContext } from "./types.js";
 
 export { createAgentDetector, detectAgent, KNOWN_AGENTS, type AgentDetector } from "./agents.js";
@@ -15,6 +15,7 @@ export { estimateTokens, normalizeUnicode, toMarkdownPath } from "./text.js";
 export type * from "./types.js";
 
 const SERVABLE_METHODS = new Set(["GET", "HEAD"]);
+const LLMS_CONCURRENCY = 16;
 const LLMS_LINK = '</llms.txt>; rel="describedby"; type="text/plain"';
 const ACCEPTS_HTML = /(^|,)\s*(\*\/\*|text\/html)/i;
 
@@ -123,24 +124,27 @@ export function agentside(config: AgentsideConfig) {
   ) => Effect.runPromise(respond(request, pathname, agent, onPageUrl));
 
   const llmsPages = async (request: Request, options: NonNullable<typeof llms>) => {
-    const paths =
-      typeof options.paths === "function"
-        ? await options.paths(request)
-        : (options.paths ?? Object.keys(config.routes).filter((pattern) => !pattern.includes("[")));
+    const paths = typeof options.paths === "function" ? await options.paths(request) : (options.paths ?? staticRoutePaths(config.routes));
     const rank = new Map((options.order ?? []).map((path, index) => [path, index]));
-    const pages = await Promise.all(
-      paths
-        .filter((path) => !isSkipped(path))
-        .map(async (path): Promise<PrerenderedPage | null> => {
-          const page = new Request(new URL(path, request.url), { headers: request.headers });
-          const result = await Effect.runPromise(Effect.result(service.serve(path, page, null)));
-          if (Result.isFailure(result)) {
-            if (result.failure._tag !== "NotFound") config.onError?.(result.failure, path);
+    const load = (path: string) => {
+      const page = new Request(new URL(path, request.url), { headers: request.headers });
+      return service.serve(path, page, null).pipe(
+        Effect.map(({ body }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description: "", markdown: body })),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            if (error._tag !== "NotFound") config.onError?.(error, path);
             return null;
-          }
-          const { body } = result.success;
-          return { path, title: markdownTitle(body) ?? path, description: "", markdown: body };
-        })
+          })
+        )
+      );
+    };
+    // Bounded like prerendering, so a large site doesn't render every page at once on a cold cache.
+    const pages = await Effect.runPromise(
+      Effect.forEach(
+        paths.filter((path) => !isSkipped(path)),
+        load,
+        { concurrency: LLMS_CONCURRENCY }
+      )
     );
     return pages
       .filter((page): page is PrerenderedPage => page !== null)

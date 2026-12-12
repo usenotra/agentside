@@ -331,6 +331,38 @@ describe("llms.txt", () => {
     expect(body.indexOf("# Pricing")).toBeLessThan(body.indexOf("# Acme"));
   });
 
+  test("titles skip headings in code blocks and keep a trailing # that is part of the text", async () => {
+    const routes = {
+      "/csharp": "# C#\n\nA language.",
+      "/closed": "# Closed #",
+      "/markdown": "```md\n# Example heading\n```\n\n# Markdown guide",
+    };
+    const { body } = await handle({ routes, llms: { title: "Docs" } }, get("/llms.txt"));
+    expect(body).toContain("- [C#](https://example.com/csharp.md)");
+    expect(body).toContain("- [Closed](https://example.com/closed.md)");
+    expect(body).toContain("- [Markdown guide](https://example.com/markdown.md)");
+  });
+
+  test("a route written with a trailing slash is listed", async () => {
+    const { body } = await handle({ routes: { "/pricing/": "# Pricing" }, llms: { title: "Acme" } }, get("/llms.txt"));
+    expect(body).toContain("- [Pricing](https://example.com/pricing.md)");
+  });
+
+  test("pages render at most 16 at a time", async () => {
+    let active = 0;
+    let peak = 0;
+    const slow = async () => {
+      peak = Math.max(peak, ++active);
+      await Bun.sleep(5);
+      active--;
+      return "# Page";
+    };
+    const routes = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`/p${i}`, slow]));
+    const { body } = await handle({ routes, llms: { title: "Many" } }, get("/llms.txt"));
+    expect(body.match(/- \[Page\]/g)?.length).toBe(40);
+    expect(peak).toBe(16);
+  });
+
   test("HEAD gets headers only", async () => {
     const { response, body } = await handle(config({ title: "Acme" }), get("/llms.txt", {}, "HEAD"));
     expect(response.status).toBe(200);

@@ -92,7 +92,7 @@ Markdown responses carry these headers.
 | `X-Robots-Tag` | `noindex` on `.md` URLs, unless you set `noindex: false` (`vercelRoutes()` takes no config and always sets it). On markdown that `handle` negotiates on the page URL only with `noindex: true`, and never on `vercelRoutes()` rewrites. |
 | `X-Content-Type-Options` | `nosniff` |
 | `Retry-After` | `30`, only on a 503. |
-| `Link` | `<https://example.com/pricing>; rel="canonical"`, pointing at the HTML page, on 200 responses. With `llms` set, also `</llms.txt>; rel="describedby"; type="text/plain"`. The origin is the request's, or your `siteUrl`. |
+| `Link` | `<https://example.com/pricing>; rel="canonical"`, pointing at the HTML page, on 200 responses. With `llms` set, also `</llms.txt>; rel="describedby"; type="text/plain"`, which HTML pages get too unless `linkHeader` is `false`. The origin is the request's, or your `siteUrl`. |
 
 `HEAD` requests get the same status and headers with an empty body.
 
@@ -100,7 +100,7 @@ Markdown responses carry these headers.
 
 ## llms.txt
 
-Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every HTML page and twin links to `/llms.txt` with `rel="describedby"`.
+Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every twin and HTML page links to `/llms.txt` with `rel="describedby"`. With `linkHeader: false`, HTML pages get no `Link` header at all, so only twins carry the link.
 
 ```ts
 agentside({
