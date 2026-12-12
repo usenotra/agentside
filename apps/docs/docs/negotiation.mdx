@@ -85,7 +85,7 @@ Markdown responses carry these headers.
 | Header | Value |
 | --- | --- |
 | `Content-Type` | `text/markdown; charset=utf-8` |
-| `X-Agentside-Variant` | The variant id that was served, `control` by default. Only on 200 responses. |
+| `X-Agentside-Variant` | The variant id that was served, `control` by default. Only on 200 responses from `handle`; `vercelRoutes()` has no variants and sets `control` on every markdown response. |
 | `X-Markdown-Tokens` | A whitespace-based token estimate of the body. |
 | `Cache-Control` | `public, max-age=3600`, or your `cacheControl`. |
 | `Vary` | `Accept, User-Agent` |

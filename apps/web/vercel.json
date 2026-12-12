@@ -6,6 +6,7 @@
       "headers": {
         "Content-Type": "text/markdown; charset=utf-8",
         "Vary": "Accept, User-Agent",
+        "X-Agentside-Variant": "control",
         "X-Robots-Tag": "noindex"
       },
       "continue": true
@@ -32,13 +33,21 @@
         {
           "type": "header",
           "key": "accept",
-          "value": ".*text/markdown.*"
+          "value": ".*text/(x-)?markdown.*"
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "^.*text/(x-)?markdown\\s*;[^,]*q\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
         }
       ],
       "dest": "/index.md",
       "headers": {
         "Content-Type": "text/markdown; charset=utf-8",
-        "Vary": "Accept, User-Agent"
+        "Vary": "Accept, User-Agent",
+        "X-Agentside-Variant": "control"
       }
     },
     {
@@ -47,13 +56,21 @@
         {
           "type": "header",
           "key": "accept",
-          "value": ".*text/markdown.*"
+          "value": ".*text/(x-)?markdown.*"
+        }
+      ],
+      "missing": [
+        {
+          "type": "header",
+          "key": "accept",
+          "value": "^.*text/(x-)?markdown\\s*;[^,]*q\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$"
         }
       ],
       "dest": "/$1.md",
       "headers": {
         "Content-Type": "text/markdown; charset=utf-8",
-        "Vary": "Accept, User-Agent"
+        "Vary": "Accept, User-Agent",
+        "X-Agentside-Variant": "control"
       }
     },
     {
@@ -68,7 +85,8 @@
       "dest": "/index.md",
       "headers": {
         "Content-Type": "text/markdown; charset=utf-8",
-        "Vary": "Accept, User-Agent"
+        "Vary": "Accept, User-Agent",
+        "X-Agentside-Variant": "control"
       }
     },
     {
@@ -83,7 +101,8 @@
       "dest": "/$1.md",
       "headers": {
         "Content-Type": "text/markdown; charset=utf-8",
-        "Vary": "Accept, User-Agent"
+        "Vary": "Accept, User-Agent",
+        "X-Agentside-Variant": "control"
       }
     }
   ]
