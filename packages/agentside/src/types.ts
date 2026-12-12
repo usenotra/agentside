@@ -105,11 +105,17 @@ export interface AgentsideConfig {
   readonly noindex?: boolean;
   readonly linkHeader?: boolean;
   readonly normalize?: boolean;
+  readonly notFound?: string | ((context: NotFoundContext) => string);
   readonly accept?: "q-value" | "contains";
   readonly siteUrl?: string;
   readonly llms?: RuntimeLlmsOptions | false;
   readonly onServe?: (event: ServeEvent) => void;
   readonly onError?: (error: unknown, path: string) => void;
+}
+
+export interface NotFoundContext {
+  readonly path: string;
+  readonly request: Request;
 }
 
 export interface RuntimeLlmsOptions extends Omit<LlmsOptions, "siteUrl"> {
