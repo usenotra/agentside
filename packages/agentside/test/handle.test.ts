@@ -207,9 +207,20 @@ describe("markdown response headers", () => {
     expect(response.headers.get("vary")).toBe("Cookie, Accept, User-Agent");
   });
 
-  test("immutable app responses still get the headers", async () => {
+  test("app responses with immutable headers are copied, not broken", async () => {
+    // Workers and browsers make fetch() and Response.redirect() headers immutable; Bun doesn't, so fake it.
+    class ImmutableHeaders extends Headers {
+      override set(): never {
+        throw new TypeError("immutable");
+      }
+    }
+    const immutable = new Response("<h1>html</h1>", { status: 302 });
+    Object.defineProperty(immutable, "headers", { value: new ImmutableHeaders({ Location: "https://example.com/x" }) });
+
     const md = agentside({ routes });
-    const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => Response.redirect("https://example.com/x", 302));
+    const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => immutable);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://example.com/x");
     expect(response.headers.get("link")).toContain("/pricing.md");
   });
 });

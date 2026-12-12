@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 
 import { htmlToMarkdown } from "../src/build.js";
 
-test("converts <main>, leaving out nav, footer and hidden or ignored elements", () => {
-  const html = `<html><body><nav>menu</nav><main>
+test("converts only <main>, dropping nav, hidden and ignored elements inside it", () => {
+  const html = `<html><body><header>site header</header><main>
+    <nav>table of contents</nav>
     <h1>Title</h1>
     <p>Hello <a href="/x">link</a> and <img src="/a.png" alt="pic"></p>
     <div data-ai-ignore>secret</div><div hidden>hidden</div><span aria-hidden="true">decoration</span>
@@ -11,6 +12,12 @@ test("converts <main>, leaving out nav, footer and hidden or ignored elements", 
   </main><footer>foot</footer></body></html>`;
   expect(htmlToMarkdown(html, { siteUrl: "https://example.com" })).toBe(
     "# Title\n\nHello [link](https://example.com/x) and ![pic](https://example.com/a.png)\n\n**Chart:** revenue up 20%\n"
+  );
+});
+
+test("data-ai-content works on inline elements too", () => {
+  expect(htmlToMarkdown(`<main><p>Price: <span data-ai-content="**$29** a month">widget</span> today</p></main>`)).toBe(
+    "Price: **$29** a month today\n"
   );
 });
 
@@ -37,12 +44,12 @@ test("React's <!-- --> markers don't split words, and links made of spans stay i
 });
 
 test("scripts, forms, buttons and decorative images are left out", () => {
-  const html = `<main><p>kept</p><script>track()</script><style>p{}</style><form><input></form><button>Go</button><img src="/d.png" alt=""></main>`;
+  const html = `<main><p>kept</p><script>track()</script><style>p{}</style><form><label>Email</label><p>Sign up</p><input></form><button>Go</button><img src="/d.png" alt=""></main>`;
   expect(htmlToMarkdown(html)).toBe("kept\n");
 });
 
 test("falls back to <article>, and a custom selector wins", () => {
-  expect(htmlToMarkdown(`<body><article><h2>Only article</h2></article></body>`)).toBe("## Only article\n");
+  expect(htmlToMarkdown(`<body><header>Site</header><article><h2>Only article</h2></article><aside>Related</aside></body>`)).toBe("## Only article\n");
   expect(htmlToMarkdown(`<body><div class="content"><p>sel</p></div><p>other</p></body>`, { selector: ".content" })).toBe("sel\n");
 });
 
