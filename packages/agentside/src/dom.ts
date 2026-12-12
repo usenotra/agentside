@@ -4,7 +4,6 @@ export interface Element {
   readonly attrs: Record<string, string>;
   children: Node[];
   parent: Element | null;
-  /** Source offsets: from the `<` of the start tag to just past the end tag, or to where the parser closed it. */
   readonly start: number;
   end: number;
 }
@@ -151,7 +150,6 @@ export function parse(html: string): Element {
       const tag = html.slice(start + 2, end).trim().toLowerCase();
       const index = lastIndex(tag);
       if (index > 0) {
-        // Elements left open inside end where this end tag starts; the element it names ends after it.
         closeTo(index + 1, start);
         closeTo(index, end + 1);
       }

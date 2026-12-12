@@ -355,13 +355,10 @@ function blocks(element: Element, context: Context): string[] {
 }
 
 const AGENT_ONLY = "data-ai-only";
-// Tags whose content is never readable text, so `data-ai-only` can't bring them back.
 const OPAQUE = new Set(["script", "style", "noscript", "template", "svg", "iframe", "math", "textarea", "head"]);
 
 function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
   if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
-  // Agent-only content is usually `hidden` from browsers, which is exactly why it has to stay in the markdown. The
-  // marker also wins over tags dropped by default, like a `<nav>` or `<dialog>` written for agents.
   if (Object.hasOwn(element.attrs, AGENT_ONLY)) return OPAQUE.has(element.tag);
   if (DROP.has(element.tag)) return true;
   if (Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true") return true;
@@ -471,13 +468,11 @@ export function isNoindex(html: string) {
   });
 }
 
-/** The HTML without its `data-ai-only` elements, byte for byte otherwise, or `undefined` when it has none. */
 export function stripAgentOnly(html: string): string | undefined {
   const marked = findAll(parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY));
   if (marked.length === 0) return undefined;
   let out = "";
   let position = 0;
-  // findAll walks in document order, so an element nested in one already removed starts before `position`.
   for (const node of marked) {
     if (node.start < position) continue;
     out += html.slice(position, node.start);

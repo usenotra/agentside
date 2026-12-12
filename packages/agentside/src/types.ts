@@ -90,7 +90,6 @@ export interface AgentsideConfig {
 export interface HtmlToMarkdownOptions {
   readonly selector?: string;
   readonly siteUrl?: string;
-  /** Selectors whose elements are left out of the markdown, such as `.cookie-banner`. Same syntax as `selector`. */
   readonly excludeSelectors?: readonly string[];
 }
 
@@ -100,9 +99,7 @@ export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
   readonly exclude?: readonly string[];
   readonly llms?: LlmsOptions | false;
   readonly normalize?: boolean;
-  /** Also convert pages whose `<meta name="robots">` says `noindex` or `none`. Defaults to `false`. */
   readonly includeNoindex?: boolean;
-  /** Start each `.md` file with YAML frontmatter: the page's `title`, `description` and `url`. Defaults to `false`. */
   readonly frontmatter?: boolean;
 }
 
@@ -119,7 +116,6 @@ export interface LlmsOptions {
   readonly sections?: Readonly<Record<string, string>> | undefined;
   readonly order?: readonly string[] | undefined;
   readonly links?: Readonly<Record<string, readonly LlmsLink[]>> | undefined;
-  /** Link to `llms-full.txt` under the description. `prerenderHtml` defaults it to `true`, `llmsTxt` to `false`. */
   readonly full?: boolean | undefined;
 }
 

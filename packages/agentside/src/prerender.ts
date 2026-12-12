@@ -56,7 +56,6 @@ function pagePath(file: string) {
 }
 
 function frontmatter(fields: Readonly<Record<string, string>>) {
-  // JSON strings are valid YAML double-quoted scalars, so titles with colons or quotes stay intact.
   const lines = Object.entries(fields).flatMap(([key, value]) => (value ? [`${key}: ${JSON.stringify(value)}`] : []));
   return `---\n${lines.join("\n")}\n---\n\n`;
 }
@@ -101,7 +100,6 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
   const convert = Effect.fn("Agentside.convertPage")(function* (file: string) {
     const path = pagePath(file);
     const html = yield* readText(join(options.dir, file));
-    // Agent-only elements go into the markdown, then out of the HTML browsers get. Pages without any aren't rewritten.
     const stripped = stripAgentOnly(html);
     if (stripped !== undefined) yield* writeText(join(outDir, file), stripped);
     if (!options.includeNoindex && isNoindex(html)) return undefined;
@@ -112,7 +110,6 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
     const text = (value: string) => (options.normalize ? normalizeUnicode(value) : value);
     const markdown = text(converted);
     const meta = readMeta(html);
-    // Only the file gets frontmatter; the returned markdown (and so llms-full.txt) stays the bare page.
     const header = options.frontmatter
       ? frontmatter({ title: text(meta.title), description: text(meta.description), url: `${base(options.siteUrl)}${path}` })
       : "";
