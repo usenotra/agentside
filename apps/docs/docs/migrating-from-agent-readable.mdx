@@ -1,0 +1,471 @@
+---
+title: Migrating from agent-readable
+description: Move a static export or a runtime handler from Gauge's agent-readable to Agentside, with an API mapping, before and after examples and behaviour differences.
+sidebar:
+  order: 11
+---
+
+<Icon icon="/logos/gauge.svg" size={40} label="Gauge" />
+
+[agent-readable](https://github.com/gauge-sh/agent-readable) by Gauge serves markdown in two ways. Its CLI converts a static HTML export and writes a Vercel or Netlify artifact, and its runtime handlers call a `resolve` function on every markdown request. Agentside covers both: `prerenderHtml` and the CDN helpers from `@usenotra/agentside/build` replace the CLI, and `agentside({ routes })` with `handle` replaces the runtime handlers. This guide is written against agent-readable 0.5.0.
+
+## Swap the packages
+
+```bash
+npm uninstall agent-readable
+npm install @usenotra/agentside
+```
+
+A static site only uses Agentside at build time, so `npm install -D` is enough there.
+
+| agent-readable import | Agentside import |
+| --- | --- |
+| `agent-readable` CLI and `agent-readable` (`build`, `convert`, `check`) | `@usenotra/agentside/build` and the `agentside check` CLI |
+| `agent-readable/runtime` | `@usenotra/agentside` |
+| `agent-readable/next` | `@usenotra/agentside`, with `handle` in `proxy.ts` or `middleware.ts` |
+| `agent-readable/next/server` | No equivalent, and not needed. See [Next.js](#nextjs). |
+| `agent-readable/node` | No equivalent. `handle` takes a fetch `Request`, so run it from a fetch-style server. See the [framework guides](/frameworks). |
+| `agent-readable/html` | `fromHtml` from `@usenotra/agentside` |
+| `agent-readable/react` | No equivalent. See [Inline controls](#inline-controls). |
+
+Agentside has no config file. Delete `agent-readable.json` and move its settings into a build script or the `agentside()` config.
+
+## Static sites
+
+### Configuration
+
+Each field of `agent-readable.json` maps to an option of `prerenderHtml` or of the CDN helper you call after it.
+
+| agent-readable.json | Agentside |
+| --- | --- |
+| `site` | `siteUrl` on `prerenderHtml`, and on `vercelRoutes` or `writeNetlifyEdgeFunction` for absolute canonical links |
+| `input` | `dir` |
+| `target: "vercel"` | `vercelRoutes` for a `vercel.json`, or `applyVercelBuildOutput` when your framework adapter writes `.vercel/output` |
+| `target: "netlify"` | `writeNetlifyEdgeFunction` |
+| `contentSelector` (default `main, article, [role="main"]`) | `selector` (default `main`, then `article`, then `body`). Pass `'main, article, [role="main"]'` to keep the old choice. |
+| `excludeSelectors` | `excludeSelectors` |
+| `exclude` | `exclude`. agent-readable also skips `/_next`, `/_not-found`, `/preview`, `/admin` and `/api` on its own. Agentside only skips `404.html` and `500.html`, so list the others yourself. |
+| `markdown: { "/pricing": "agent-content/pricing.md" }` | No option. Replace the twin after `prerenderHtml`. See [Custom markdown files](#custom-markdown-files). |
+| `llms` (default `true`) | `llms: { title, description? }`. Without `llms` nothing is written, so an `llms.txt` already in your export is kept, like `llms: false`. |
+| `llmsFull` (default `false`) | No separate switch. `llms` writes `llms.txt` and `llms-full.txt` together. `llms: { full: false }` only drops the link to `llms-full.txt`. |
+| `attribution` | No equivalent. Agentside adds no attribution to `llms.txt`. |
+| `userAgents` | `agents` on `vercelRoutes`, `applyVercelBuildOutput` and `writeNetlifyEdgeFunction`. See [User agents](#user-agents). |
+| `trailingSlash` | No equivalent. Agentside redirects `/pricing/.md` to `/pricing.md`, but trailing slash redirects for HTML pages are up to your host. |
+| `browserView: "pretty-markdown"` | No equivalent. `.md` URLs always return raw markdown. |
+
+### CLI
+
+| agent-readable | Agentside |
+| --- | --- |
+| `agent-readable init --site --input` | Not needed. The options go into your build script. |
+| `agent-readable build` | A script that calls `prerenderHtml` and `vercelRoutes` or `applyVercelBuildOutput` |
+| `agent-readable build --target netlify` | A script that calls `prerenderHtml` and `writeNetlifyEdgeFunction` |
+| `agent-readable setup-vercel --build-command` | Append the script to your build command yourself, such as `"build": "next build && node scripts/agentside.mjs"` |
+| `agent-readable setup-netlify --build-command` | Append the script to the Netlify build command and set `build.publish` back to your export folder |
+| `agent-readable check <url>` | `agentside check <url>`. See [Verifying a deployment](/verifying). |
+| `--path` | `--path` |
+| `--manifest .vercel/output/.agent-readable` | `--llms`, which checks the pages `/llms.txt` lists, up to `--limit` (20 by default) |
+| `--header` | `--header` |
+| `--skip-heading-check` | `--no-headings` |
+| `--json` | `--json` |
+| `--local`, `--target`, `--cwd` | No equivalent. Check a preview deployment instead. |
+
+`agentside check` also requests the page with a known agent user agent (`--agent`, GPTBot by default) and checks `llms.txt`. It doesn't check that `text/markdown;q=0` gets HTML.
+
+### Inline controls
+
+| agent-readable | Agentside |
+| --- | --- |
+| `data-agent-hidden` | `data-ai-ignore` |
+| `data-agent-readable="exclude"` | `data-ai-ignore` |
+| `data-agent-only`, usually with `hidden` | `data-ai-only`, usually with `hidden`. `prerenderHtml` removes it from the shipped `.html` file, like `agent-readable build` does. |
+| `AgentOnly` from `agent-readable/react` | No equivalent. Port the component, below. |
+| No equivalent | `data-ai-content="..."` replaces the element with the markdown in the attribute |
+
+See [What gets converted](/static-sites#what-gets-converted) for the full rules.
+
+`AgentOnly` renders nothing in the browser, so React hydrates against HTML that no longer has the element. The same component works with the new attribute:
+
+```tsx components/agent-only.tsx
+"use client";
+
+import type { ReactNode } from "react";
+
+export function AgentOnly({ children }: { children: ReactNode }) {
+  if (typeof window !== "undefined" || process.env.NODE_ENV !== "production") return null;
+  return (
+    <div hidden data-ai-only>
+      {children}
+    </div>
+  );
+}
+```
+
+An empty `<div data-ai-content="...">` also works without a component: it stays in the HTML, so hydration matches, and shows nothing in the browser. Never put secrets in either.
+
+### Before
+
+```json agent-readable.json
+{
+  "site": "https://acme.dev",
+  "input": "out",
+  "userAgents": true,
+  "exclude": ["/preview", "/admin", "/api"],
+  "excludeSelectors": [".cookie-banner"],
+  "llmsFull": true
+}
+```
+
+```json vercel.json
+{
+  "framework": null,
+  "buildCommand": "(npm run build) && npx --no-install agent-readable build",
+  "outputDirectory": null
+}
+```
+
+### After
+
+```js scripts/agentside.mjs
+import { writeFile } from "node:fs/promises";
+
+import { prerenderHtml, vercelRoutes } from "@usenotra/agentside/build";
+
+const siteUrl = "https://acme.dev";
+
+const pages = await prerenderHtml({
+  dir: "out",
+  siteUrl,
+  exclude: ["/_not-found", "/preview", "/admin", "/api"],
+  excludeSelectors: [".cookie-banner"],
+  llms: { title: "Acme", description: "Invoices your customers actually pay." },
+});
+
+const routes = vercelRoutes(
+  pages.map((page) => page.path),
+  { siteUrl, llms: true, agents: { include: ["curl/"] } }
+);
+
+await writeFile("vercel.json", JSON.stringify(routes, null, 2));
+```
+
+```json package.json
+{
+  "scripts": {
+    "build": "next build && node scripts/agentside.mjs"
+  }
+}
+```
+
+The script replaces the `vercel.json` that `setup-vercel` wrote, along with its `framework`, `buildCommand` and `outputDirectory` overrides, so Vercel deploys your export folder again. Delete `agent-readable.json` and the old `.vercel/output` folder.
+
+agent-readable compiled `redirects`, `headers` and `trailingSlash` from `vercel.json` into its artifact. Vercel rejects those keys next to `routes`, so write them as `routes` entries and merge them with the generated ones. If your framework adapter writes `.vercel/output` itself, call `applyVercelBuildOutput` instead and keep your `vercel.json`. See [Negotiating at the CDN](/static-sites#negotiating-at-the-cdn).
+
+### Netlify
+
+Set the build command and publish folder back to your own export, then write the edge function from the same script:
+
+```js scripts/agentside.mjs
+import { prerenderHtml, writeNetlifyEdgeFunction } from "@usenotra/agentside/build";
+
+const siteUrl = "https://acme.dev";
+
+const pages = await prerenderHtml({ dir: "out", siteUrl, llms: { title: "Acme" } });
+
+await writeNetlifyEdgeFunction({
+  paths: pages.map((page) => page.path),
+  siteUrl,
+  llms: true,
+  agents: { include: ["curl/"] },
+});
+```
+
+```toml netlify.toml
+[build]
+command = "npm run build && node scripts/agentside.mjs"
+publish = "out"
+```
+
+The function is written to `.netlify/v1/edge-functions/agentside.js` on every build, next to where agent-readable wrote its own, so there is nothing to commit. See [Netlify](/static-sites#netlify).
+
+### Custom markdown files
+
+`prerenderHtml` has no per-page override, but it returns every page it converted. Overwrite the twins you write by hand and build `llms.txt` and `llms-full.txt` from the result:
+
+```js scripts/agentside.mjs
+import { readFile, writeFile } from "node:fs/promises";
+
+import { toMarkdownPath } from "@usenotra/agentside";
+import { llmsFullTxt, llmsTxt, prerenderHtml } from "@usenotra/agentside/build";
+
+const siteUrl = "https://acme.dev";
+const overrides = { "/pricing": "agent-content/pricing.md" };
+
+const converted = await prerenderHtml({ dir: "out", siteUrl });
+
+const pages = await Promise.all(
+  converted.map(async (page) => {
+    const file = overrides[page.path];
+    if (!file) return page;
+    const markdown = await readFile(file, "utf8");
+    await writeFile(`out${toMarkdownPath(page.path)}`, markdown);
+    return { ...page, markdown };
+  })
+);
+
+await writeFile("out/llms.txt", llmsTxt(pages, { title: "Acme", siteUrl, full: true }));
+await writeFile("out/llms-full.txt", llmsFullTxt(pages, { siteUrl }));
+```
+
+As with agent-readable, an override only replaces a page that exists in the export and was converted, and `llms.txt` keeps the HTML page's title.
+
+## Runtime handlers
+
+### createMarkdownHandler
+
+| agent-readable | Agentside |
+| --- | --- |
+| `createMarkdownHandler(options)`, calling your app when it returns `null`, then `applyMarkdownHeaders` | `agentside(config).handle(request, next)` |
+| `resolve({ pathname, searchParams, request })` | `routes`, a map of path patterns to sources. A function source gets `{ path, params, searchParams, request, agent }`. See [Routes and sources](/routes). |
+| One `resolve` for every path | `"/"` and `"/[...path]"` routes. `[...path]` needs at least one segment, so `/` needs its own route. |
+| `resolve` returns `null` | Return `null` too |
+| `match(pathname)` | Not needed. Only paths that match a route are touched. |
+| `exclude` (default `["/api", "/_next"]`) | `skip` (default none). Paths that only match a parameterized route already pass through when they sit under `/api` or `/_next` or end in an asset extension. |
+| `userAgents` (default off) | `agents` (default on). See [User agents](#user-agents). |
+| `index(context)` for `/llms.txt` and `/lm.txt` | `llms: { title, description?, paths? }`, which builds `/llms.txt` and `/llms-full.txt` from your routes. For a hand-written file, leave `llms` out and serve `/llms.txt` from your app. `handle` passes it through. |
+| `index: false` | Leave `llms` out |
+| `origin` | `siteUrl` |
+| `cacheControl`, a string or `(context) => string \| null` | `cacheControl`, a string or `({ path, status, variant }) => string \| undefined`. With a string, 404 and 503 responses get `no-store`. A function gets the `status` and decides for those too. The function is synchronous. |
+| `notFound`, a string or `(context) => string` | `notFound`, a string or `({ path, request }) => string`. Only explicit `.md` requests see it. |
+| `attribution` | No equivalent |
+| `browserView: "pretty-markdown"` | No equivalent |
+| `createNodeMarkdownHandler(options, next)` | No equivalent. See the [framework guides](/frameworks). |
+
+### Next.js
+
+| agent-readable | Agentside |
+| --- | --- |
+| `defineNextMarkdown(options)` in `lib/markdown-config.ts` | `agentside(config)` in `lib/agentside.ts` |
+| `markdown.proxy(NextResponse)` | `twins.handle(request, async () => NextResponse.next())` in `proxy.ts` |
+| `markdown.route({ resolve, ... })` at `app/api/markdown/route.ts` | Not needed. `handle` answers `.md` URLs in the proxy. Delete the route. |
+| `markdown.rewrite` and `markdown.applyHeaders` inside another proxy, such as `clerkMiddleware` | `twins.handle(request, async () => ...)`, with your existing proxy logic in `next` |
+| `createNextMarkdownServer` from `agent-readable/next/server` | No equivalent. `handle` adds `Link` and `Vary` to the `NextResponse.next()` response in the proxy. |
+| `createNextMarkdownTester` | No equivalent. Call `twins.handle(new Request(url, { headers }), next)` with a `next` that returns a test `Response`. |
+| `createNextMarkdownProxy`, `createNextMarkdownRoute` | Same as `markdown.proxy` |
+| `serverExternalPackages: ["agent-readable"]` | Remove it. Agentside's converter has no dependencies. |
+
+See the [Next.js guide](/frameworks/nextjs).
+
+### createHtmlMarkdownResolver
+
+| agent-readable | Agentside |
+| --- | --- |
+| `createHtmlMarkdownResolver({ origin })` | `fromHtml()` with `siteUrl` on the config, or `fromHtml({ siteUrl })` |
+| `fetchHtml(context)` returning a `Response` | `html(context)` returning an HTML string, or `url` to fetch another page |
+| `contentSelector` | `selector` |
+| `excludeSelectors` | `excludeSelectors` |
+| Forwards `Cookie`, `Authorization` and `Accept-Language` from the request | No equivalent. `headers` are fixed per source and twins are cached per path, so fetched pages should be public. For personalized pages, use `html` with `cache: false`. |
+| A 401, 403, 404 or 410 page means no markdown | A 404 or 410 means no twin. A 401 or 403 is a `RemoteFailed` error, so a negotiated request still gets the HTML page and a `.md` request gets a 503. |
+| A `noindex` page means no markdown | Not checked at request time. Leave `noindex` pages out of `routes`. |
+
+See [HTML pages](/routes#html-pages).
+
+### Helpers
+
+| agent-readable | Agentside |
+| --- | --- |
+| `prefersMarkdown(accept)` | `negotiateFormat(accept) === "markdown"`. Its default `"q-value"` mode gives a tie to HTML, where `prefersMarkdown` gives it to markdown. `negotiateFormat(accept, "contains")` matches what `handle` does by default. |
+| `resolveMarkdownRequest(request, options)` | No equivalent. `handle` makes the decision. `negotiateFormat`, `detectAgent` and `toMarkdownPath` cover the parts. |
+| `markdownDiscovery(url)` | Built into `handle`, controlled by `linkHeader`. For your own header, `` `<${toMarkdownPath(pathname)}>; rel="alternate"; type="text/markdown"` ``. |
+| `applyMarkdownHeaders(request, response, options)` | Built into `handle` |
+| `convert(html, url, selector, excludeSelectors)` | `htmlToMarkdown(html, { selector, siteUrl, excludeSelectors })` from `@usenotra/agentside/build` |
+| `markdownPath(route)` | `toMarkdownPath(pathname)` |
+| `routesFor(pages, htmlPages, options)` | `vercelRoutes(paths, options)` |
+| `check(site, paths, options)` | `check(url, { paths, headers, headings })` from `@usenotra/agentside/build` |
+
+### User agents
+
+agent-readable matches user agents only when `userAgents` is set. Agentside detects about 90 known AI agents by default, most of them from the same Mintlify list, but not `curl/`. `exclude` takes agent names from `KNOWN_AGENTS`, not user agent substrings.
+
+| agent-readable | Agentside |
+| --- | --- |
+| `userAgents: false` or unset | `agents: false` |
+| `userAgents: true` | `agents: { include: ["curl/"] }` |
+| `userAgents: { exclude: ["curl/"] }` | Leave `agents` out |
+| `userAgents: { include: ["MyAgent/"] }` | `agents: { include: ["MyAgent/"] }` |
+| `userAgents: ["MyAgent/"]` or `{ defaults: false, include: ["MyAgent/"] }` | `agents: { defaults: false, include: ["MyAgent/"] }` |
+
+### Before
+
+```ts server.ts
+import { applyMarkdownHeaders, createMarkdownHandler } from "agent-readable/runtime";
+
+const routing = { userAgents: true, exclude: ["/api"] };
+
+const handleMarkdown = createMarkdownHandler({
+  ...routing,
+  origin: "https://acme.dev",
+  resolve: async ({ pathname }) => {
+    if (pathname === "/") return "# Acme\n\nAcme sends invoices your customers actually pay.";
+    const slug = /^\/blog\/([^/]+)$/.exec(pathname)?.[1];
+    return slug ? ((await getPost(slug))?.markdown ?? null) : null;
+  },
+  index: () => renderLlmsTxt(),
+  cacheControl: "public, max-age=600",
+});
+
+export default {
+  async fetch(request: Request) {
+    const markdown = await handleMarkdown(request);
+    if (markdown) return markdown;
+    return applyMarkdownHeaders(request, await app.fetch(request), routing);
+  },
+};
+```
+
+### After
+
+```ts server.ts
+import { agentside } from "@usenotra/agentside";
+
+const twins = agentside({
+  siteUrl: "https://acme.dev",
+  routes: {
+    "/": "# Acme\n\nAcme sends invoices your customers actually pay.",
+    "/blog/[slug]": async ({ params }) => (await getPost(params.slug))?.markdown ?? null,
+  },
+  skip: ["/api"],
+  agents: { include: ["curl/"] },
+  llms: {
+    title: "Acme",
+    paths: async () => ["/", ...(await getPosts()).map((post) => `/blog/${post.slug}`)],
+  },
+  cacheControl: "public, max-age=600",
+});
+
+export default {
+  fetch: (request: Request) => twins.handle(request, async () => app.fetch(request)),
+};
+```
+
+### Before, Next.js with HTML conversion
+
+```ts lib/markdown-config.ts
+import { defineNextMarkdown } from "agent-readable/next";
+
+export const markdown = defineNextMarkdown({
+  match: (pathname) => pathname === "/" || pathname.startsWith("/docs/"),
+  userAgents: true,
+});
+```
+
+```ts proxy.ts
+import { NextResponse } from "next/server";
+
+import { markdown } from "./lib/markdown-config";
+
+export const proxy = markdown.proxy(NextResponse);
+export const config = { matcher: ["/((?!_next/|favicon\\.).*)"] };
+```
+
+```ts app/api/markdown/route.ts
+import { createHtmlMarkdownResolver } from "agent-readable/html";
+
+import { markdown } from "@/lib/markdown-config";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const GET = markdown.route({
+  resolve: createHtmlMarkdownResolver({
+    origin: process.env.SITE_ORIGIN!,
+    excludeSelectors: [".cookie-banner"],
+  }),
+});
+export const HEAD = GET;
+```
+
+### After, Next.js with HTML conversion
+
+```ts lib/agentside.ts
+import { agentside, fromHtml } from "@usenotra/agentside";
+
+const page = fromHtml({ excludeSelectors: [".cookie-banner"] });
+
+export const twins = agentside({
+  siteUrl: process.env.SITE_ORIGIN!,
+  routes: {
+    "/": page,
+    "/docs/[...path]": page,
+  },
+  agents: { include: ["curl/"] },
+});
+```
+
+```ts proxy.ts
+import { NextResponse, type NextRequest } from "next/server";
+
+import { twins } from "@/lib/agentside";
+
+export function proxy(request: NextRequest) {
+  return twins.handle(request, async () => NextResponse.next());
+}
+
+export const config = {
+  matcher: ["/((?!_next/|api/|favicon.ico).*)"],
+};
+```
+
+On Next.js 15 and earlier, name the file `middleware.ts` and the function `middleware`. Then delete `app/api/markdown/route.ts` and `lib/markdown-config.ts`. The `<link rel="alternate" type="text/markdown">` tags in your templates can stay. `handle` also sends a `Link` header.
+
+`fromHtml()` fetches the page from `siteUrl`. The request goes back through the proxy with an `X-Agentside-Fetch` header, and `handle` passes it straight to your app, so it gets HTML instead of its own twin.
+
+### Resolvers that read the request
+
+agent-readable runs `resolve` on every request and sends `Cache-Control: no-store`. Agentside caches each twin in memory for five minutes per path, variant and query string, and sends `Cache-Control: public, max-age=3600`. If a source reads cookies, headers or other request state to apply access rules or personalize the twin, turn both off:
+
+```ts
+agentside({
+  routes,
+  cache: false,
+  cacheControl: "private, no-store",
+});
+```
+
+See [Caching](/caching).
+
+## Behaviour differences
+
+| Situation | agent-readable | Agentside |
+| --- | --- | --- |
+| An agent asks for a page whose resolve throws | The request throws | Your HTML page (200) |
+| An agent asks for a page without markdown | Markdown 404 | Your HTML page (200) |
+| A `.md` request whose resolve throws | The request throws | Markdown 503 with `Retry-After: 30` |
+| A `.md` request for a page without markdown | Markdown 404 on any path | Markdown 404 when a route matches, otherwise `next()` |
+| A known AI agent sends `Accept: text/html` | HTML, unless `userAgents` is set | Markdown. The user agent is enough. |
+| `curl/` user agent | Markdown with `userAgents: true` | HTML, unless you add `curl/` to `agents.include` |
+| A known AI agent sends `Accept: text/markdown;q=0` | HTML. The rejection wins over the user agent. | Markdown. The user agent is enough. |
+| `Accept: text/html, text/markdown;q=0.5` at runtime | HTML | Markdown, or HTML with `accept: "q-value"` |
+| `Accept: text/html, text/markdown` at runtime | Markdown. A tie goes to markdown. | Markdown, or HTML with `accept: "q-value"`, where a tie goes to HTML |
+| `Accept` rules out HTML and markdown, such as `application/json` | Your app | `406 Not Acceptable` on a path with a route |
+| `Accept: text/x-markdown` on a static Vercel build | HTML | Markdown |
+| `Vary` | `Accept`, plus `User-Agent` only with `userAgents`. HTML only gets it from `applyMarkdownHeaders`, the Node adapter or the static artifact. | `Accept, User-Agent` on every markdown response and every HTML response on a path with a route |
+| `Cache-Control` on markdown | `no-store` | `public, max-age=3600` on 200, `no-store` on 404 and 503 |
+| Rendering | `resolve` runs on every request | Cached for five minutes, with concurrent requests sharing one render |
+| Slow sources | No timeout | `SourceTimeout` after `timeoutMs` (5000 by default), then a fallback |
+| `X-Robots-Tag` | Not set | `noindex` on `.md` URLs |
+| `/.md` | The homepage's markdown | `308` redirect to `/index.md` |
+| `/lm.txt` | Same as `/llms.txt` | Not served |
+| `/llms.txt` at runtime | The `index` callback, or a 404 when it's missing | Built from your routes with `llms`, otherwise passed to your app |
+| `llms.txt` on a static build | Written by default, with a Gauge attribution | Only written with `llms`, without attribution |
+
+A negotiated request is one that Agentside answered with markdown because of the `Accept` header or the user agent. Those visitors asked for your page, so a broken or missing twin falls back to the page instead of an error. See [Error handling](/error-handling).
+
+## What you gain
+
+- Agents are detected by default, with about 90 patterns, and [`createAgentDetector`](/negotiation#choosing-which-agents-get-markdown) gives your own code the same list.
+- [`remote()`](/routes#remote-sources) loads markdown from a CMS or another deployment with a timeout and retries.
+- [Variants](/variants) serve different twins to different agents and `onServe` reports each exposure.
+- A [render cache](/caching) with a TTL, deduplicated renders and no caching of failures.
+- [Typed errors](/error-handling#typed-errors), `onError`, and the raw Effect program through `@usenotra/agentside/effect`.
+- [Frontmatter](/static-sites#frontmatter) with the page's title, description and URL on static twins.
+- One handler for every framework, so the same twins work in Astro, SvelteKit, Nuxt, Next.js, TanStack Start, Hono, Workers and Bun. See the [framework guides](/frameworks).

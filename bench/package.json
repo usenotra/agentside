@@ -11,7 +11,8 @@
     "@dualmark/core": "0.11.0",
     "@dualmark/nextjs": "0.11.0",
     "@usenotra/agentside": "workspace:*",
-    "mitata": "1.0.34",
-    "agentside-0.3.5": "https://registry.npmjs.org/@usenotra/agentside/-/agentside-0.3.5.tgz"
+    "agent-readable": "0.5.0",
+    "agentside-0.3.5": "https://registry.npmjs.org/@usenotra/agentside/-/agentside-0.3.5.tgz",
+    "mitata": "1.0.34"
   }
 }

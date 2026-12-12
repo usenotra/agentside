@@ -2,30 +2,25 @@ import type { BenchmarkRow, BenchmarkVendor } from "../types/landing";
 
 export const BENCHMARK_VENDORS: readonly BenchmarkVendor[] = [
   { label: "Agentside", logo: "/logo.svg" },
-  { label: "AI Inbx (homegrown)" },
+  { label: "agent-readable by Gauge", logo: "/gauge.svg" },
   { label: "Dualmark by Dodo Payments", logo: "/dodo-payments.svg" },
 ];
 
-/** The first cell of each row is Agentside, which wins every scenario. */
 export const BENCHMARK_ROWS: readonly BenchmarkRow[] = [
-  { scenario: "Agent gets a markdown page, cached", cells: ["2.76 µs", "2.89 µs", "38.1 µs (no cache)"] },
-  { scenario: "Agent gets a markdown page, cache off", cells: ["16.2 µs", "3.3 ms", "38.1 µs"] },
-  { scenario: "Agent detection", cells: ["50 to 130 ns", "160 to 240 ns", "~500 ns"] },
-  { scenario: "Browser request getting HTML", cells: ["1.40 µs", "20.5 µs", "2.03 µs"] },
-  { scenario: "Agent hits a page whose render throws", cells: ["Serves the HTML page", "500", "Request throws"] },
+  { scenario: "Agent gets a markdown page, cached", cells: ["2.12 µs", "2.47 µs (no cache)", "38.4 µs (no cache)"] },
+  { scenario: "Agent gets a markdown page, cache off", cells: ["13.0 µs", "2.47 µs", "38.4 µs"], best: 1 },
+  { scenario: "Agent detection", cells: ["146 to 157 ns", "296 to 321 ns", "531 to 538 ns"] },
+  { scenario: "Browser request getting HTML", cells: ["1.70 µs", "2.47 µs", "1.97 µs"] },
   {
-    scenario: "Agent hits a page with no markdown version",
-    cells: [
-      "Serves the HTML page",
-      { before: "HTML page, or 406 for ", code: "Accept: text/markdown", after: " alone" },
-      "404",
-    ],
+    scenario: "Agent hits a page whose render throws",
+    cells: ["Serves the HTML page", "Request throws", "Request throws"],
   },
+  { scenario: "Agent hits a page with no markdown version", cells: ["Serves the HTML page", "404", "404"] },
   {
     scenario: "Prerender twins to static files",
     cells: [
       { code: "agentside/build", after: ", fails the build on errors" },
-      "Yes, fails the build on errors",
+      { code: "agent-readable build", after: ", from a static HTML export" },
       "Next.js static params only",
     ],
   },

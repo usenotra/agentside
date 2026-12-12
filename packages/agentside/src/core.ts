@@ -62,8 +62,12 @@ class Key implements Equal.Equal {
     return that instanceof Key && that.path === this.path && that.variant === this.variant && that.query === this.query;
   }
   [Hash.symbol]() {
-    return Hash.string(`${this.variant}\0${this.path}\0${this.query}`);
+    return Hash.string(keyId(this.variant, this.path, this.query));
   }
+}
+
+function keyId(variant: string, path: string, query: string) {
+  return `${variant}\0${path}\0${query}`;
 }
 
 export function queryFilter(config: AgentsideConfig) {
@@ -116,9 +120,16 @@ interface Rendered {
   readonly renderedAt: number;
 }
 
+interface Fresh {
+  readonly body: string;
+  readonly tokens: number;
+  readonly expiresAt: number;
+}
+
 export interface Interface {
   readonly match: (path: string) => Match | null;
   readonly serve: (path: string, request: Request, agent: Agent | null) => Effect.Effect<Served, ServeError>;
+  readonly peek: (path: string, search: string, agent: Agent | null) => Served | null;
 }
 
 export class Agentside extends Context.Service<Agentside, Interface>()("@usenotra/agentside/Agentside") {}
@@ -285,6 +296,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const keptParams = queryFilter(config);
   const cacheParams = (searchParams: URLSearchParams) => {
+    if (searchParams.size === 0) return searchParams;
     const kept = keptParams(searchParams);
     kept.sort();
     return kept;
@@ -299,13 +311,26 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
           timeToLive: (exit) => (Exit.isSuccess(exit) ? ttl : 0),
         });
 
+  const capacity = config.cache === false ? 0 : (config.cache?.capacity ?? 1000);
+  const fresh = new Map<string, Fresh>();
+  const remember = (key: Key, { body, tokens, renderedAt }: Rendered) => {
+    if (!cache || ttl <= 0 || capacity <= 0) return;
+    const id = keyId(key.variant, key.path, key.query);
+    fresh.delete(id);
+    fresh.set(id, { body, tokens, expiresAt: renderedAt + ttl });
+    if (fresh.size > capacity) {
+      const oldest = fresh.keys().next();
+      if (!oldest.done) fresh.delete(oldest.value);
+    }
+  };
+
   const load = (key: Key) => {
     const started = performance.now();
-    return Effect.map(cache ? Cache.get(cache, key) : render(key), ({ body, tokens, renderedAt }) => ({
-      body,
-      tokens,
-      cached: renderedAt < started,
-    }));
+    return Effect.map(cache ? Cache.get(cache, key) : render(key), (rendered) => {
+      const cached = rendered.renderedAt < started;
+      if (!cached) remember(key, rendered);
+      return { body: rendered.body, tokens: rendered.tokens, cached };
+    });
   };
 
   const match = (path: string): Match | null => {
@@ -346,7 +371,26 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     );
   });
 
-  return Agentside.of({ match, serve });
+  const queryFor = (source: Source, search: string) =>
+    search.length > 1 && usesQuery(source) ? cacheParams(new URLSearchParams(search)).toString() : "";
+
+  const peek = (path: string, search: string, agent: Agent | null): Served | null => {
+    if (fresh.size === 0) return null;
+    const found = match(path);
+    if (!found) return null;
+    const variant = variants[found.pattern]?.find((candidate) => matchesAgent(candidate, agent));
+    const id = variant ? variant.id : CONTROL;
+    const key = keyId(id, path, queryFor(variant ? variant.source : found.source, search));
+    const entry = fresh.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= performance.now()) {
+      fresh.delete(key);
+      return null;
+    }
+    return { body: entry.body, tokens: entry.tokens, variant: id, cached: true };
+  };
+
+  return Agentside.of({ match, serve, peek });
 });
 
 export const layer = (config: AgentsideConfig) => Layer.effect(Agentside, make(config));
