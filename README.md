@@ -147,6 +147,14 @@ On Netlify, run `writeNetlifyEdgeFunction({ paths })` after the build. It writes
 
 `handle` serves markdown whenever `Accept` mentions `text/markdown` by default, the same rule as the CDN, so static and on-demand pages agree. Set `accept: "q-value"` for strict q-value negotiation when no CDN rules are involved.
 
+## Verify a deployment
+
+```sh
+npx @usenotra/agentside check https://example.com/pricing
+```
+
+Requests the live page as a browser, as an agent, with `Accept: text/markdown` and at its `.md` URL, then reports whether browsers get HTML, agents get the twin, caches vary on `Accept`, and the canonical and alternate links and `llms.txt` are in place. It exits with `1` on any failure so it can gate a deploy. `--llms` checks the pages `/llms.txt` lists (the first 20 unless you raise `--limit`), `--header` adds headers such as `x-vercel-protection-bypass`, and `check()` from `@usenotra/agentside/build` returns the same report in code.
+
 ## Repository
 
 | Path | What |

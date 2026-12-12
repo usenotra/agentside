@@ -2,7 +2,7 @@
 title: API reference
 description: Every export of @usenotra/agentside, @usenotra/agentside/effect and @usenotra/agentside/build with its signature and defaults.
 sidebar:
-  order: 10
+  order: 11
 ---
 
 ## agentside(config)
@@ -148,7 +148,7 @@ interface ServeEvent {
 | `prerender`, `prerenderHtml`, `applyVercelBuildOutput`, `writeNetlifyEdgeFunction` | The Effect versions of the build helpers. |
 | Errors | `NotFound`, `RenderFailed`, `RemoteFailed`, `SourceTimeout`, `ServeError`, `InvalidConfig`, `FileFailed`, `PrerenderFailed` |
 
-`@usenotra/agentside/effect/build` exports the same `prerender`, `prerenderHtml`, `applyVercelBuildOutput` and `writeNetlifyEdgeFunction` programs.
+`@usenotra/agentside/effect/build` exports the same `prerender`, `prerenderHtml`, `applyVercelBuildOutput`, `writeNetlifyEdgeFunction` and `check` programs, plus `formatReport`.
 
 See [Effect API](/effect) for an example.
 
@@ -329,3 +329,32 @@ function writeNetlifyEdgeFunction(options?: {
 ```
 
 Writes `netlifyEdgeFunction(paths, options)` to `<dir>/<name>.js` and returns the file path. `dir` defaults to `.netlify/v1/edge-functions`, which Netlify reads during the build without any `netlify.toml` entry, and `name` to `agentside`. The file is replaced on every run.
+
+### check
+
+```ts
+function check(url: string, options?: {
+  paths?: readonly string[] | "llms";
+  limit?: number;
+  headers?: Record<string, string>;
+  agent?: string | false;
+  headings?: boolean;
+  timeoutMs?: number;
+  fetch?: (input: string, init: RequestInit) => Promise<Response>;
+}): Promise<CheckReport>;
+
+interface CheckReport {
+  ok: boolean;
+  origin: string;
+  site: CheckResult[];
+  pages: { path: string; checks: CheckResult[] }[];
+}
+
+interface CheckResult {
+  name: string;
+  status: "pass" | "warn" | "fail";
+  message: string;
+}
+```
+
+Requests a live site the way browsers and agents do and reports whether each page serves HTML to browsers and its markdown twin to agents. `paths` defaults to the URL's path, and `"llms"` checks up to `limit` (20) pages that `/llms.txt` links to. `headers` are sent with every request, `agent` sets the user agent of the agent check (GPTBot by default, `false` skips it), `headings: false` skips comparing headings, `timeoutMs` (10000) limits each request and `fetch` replaces the global `fetch`, for example to check a handler without a server. `ok` is `false` when any check fails; warnings don't count. A failing request fails its check instead of rejecting, so it only rejects for an invalid URL. `formatReport(report)` renders the report as the CLI prints it. See [Verifying a deployment](/verifying) for every check and the `agentside check` CLI.

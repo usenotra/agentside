@@ -21,6 +21,9 @@
   },
   "type": "module",
   "sideEffects": false,
+  "bin": {
+    "agentside": "./dist/bin.js"
+  },
   "files": [
     "dist"
   ],
