@@ -9,7 +9,7 @@ import * as Vercel from "./vercel.js";
 
 export { htmlToMarkdown } from "./html.js";
 export { llmsFullTxt, llmsTxt } from "./llms.js";
-export { vercelRoutes } from "./vercel.js";
+export { vercelRoutes, type VercelRoutesOptions } from "./vercel.js";
 export type { PrerenderOptions, PrerenderResult } from "./types.js";
 
 function toError(error: { readonly _tag: string; readonly message?: string; readonly path?: string; readonly cause?: unknown }) {
@@ -32,6 +32,8 @@ export function prerenderHtml(options: PrerenderHtmlOptions): Promise<Prerendere
   return run(Programs.prerenderHtml(options));
 }
 
-export function applyVercelBuildOutput(options?: { readonly outputDir?: string; readonly paths?: readonly string[] }): Promise<void> {
+export function applyVercelBuildOutput(
+  options?: { readonly outputDir?: string; readonly paths?: readonly string[] } & Vercel.VercelRoutesOptions
+): Promise<void> {
   return run(Vercel.applyVercelBuildOutput(options));
 }

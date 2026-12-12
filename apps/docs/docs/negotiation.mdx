@@ -10,7 +10,7 @@ sidebar:
 ## Decision order
 
 1. **The path ends in `.md` and matches a route.** The request is explicit, so Agentside serves the twin. A route that returns no twin gets a markdown 404 and a failing twin gets a markdown 503.
-2. **`Accept` mentions `text/markdown` or the user agent is a known AI agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
+2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known AI agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
 3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route.
 4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin.
 
@@ -49,34 +49,34 @@ The same logic is exported as `negotiateFormat(accept, mode)`, which returns `"m
 
 ## Agent detection
 
-`detectAgent(userAgent)` matches the user agent against a list of known AI agents, case insensitively, and returns `{ name, vendor, purpose }` or `null`. Purposes are `"training"`, `"search"` and `"user-action"`.
+`detectAgent(userAgent)` matches the user agent against about 90 patterns for known AI agents, case insensitively, and returns `{ name, vendor, purpose }` or `null`. Purposes are `"training"`, `"search"` and `"user-action"`. Most patterns come from Mintlify's [agent-traffic](https://github.com/mintlify/agent-traffic) list, so coding agents that fetch docs are covered as well as crawlers. One keyword prefilter rules out ordinary browsers in about 130 ns, and the keyword it finds picks the few patterns worth running for an agent, so detecting a known agent takes about 50 ns.
 
-| Agent | Vendor | Purpose |
-| --- | --- | --- |
-| ChatGPT-User | OpenAI | user-action |
-| OAI-SearchBot | OpenAI | search |
-| GPTBot | OpenAI | training |
-| Claude-User, Claude-Web | Anthropic | user-action |
-| Claude-SearchBot | Anthropic | search |
-| ClaudeBot, Anthropic-ai | Anthropic | training |
-| Perplexity-User | Perplexity | user-action |
-| PerplexityBot | Perplexity | search |
-| MistralAI-User | Mistral | user-action |
-| Google-Extended, GoogleOther | Google | training |
-| Applebot-Extended | Apple | training |
-| Meta-ExternalAgent | Meta | training |
-| Meta-ExternalFetcher | Meta | user-action |
-| DuckAssistBot | DuckDuckGo | search |
-| YouBot | You.com | search |
-| cohere-ai | Cohere | training |
-| Amazonbot | Amazon | training |
-| Bytespider | ByteDance | training |
-| CCBot | Common Crawl | training |
-| Diffbot | Diffbot | training |
-| ImagesiftBot | ImageSift | training |
-| Omgilibot | Webz.io | training |
+| Purpose | Agents |
+| --- | --- |
+| user-action | Claude Code, Cursor, GitHub Copilot, OpenCode, Kiro, Augment, Qwen Code, Qoder, ZCode, DeepSeek, MiniMax Agent, Antigravity, Google-Agent, GoogleAgent-URLContext, Google-NotebookLM, Gemini-Deep-Research, ChatGPT-User, Claude-User, Claude-Web, Perplexity-User, MistralAI-User, Meta-ExternalFetcher, grok-agent, ExaUser, Kimi-User, Shap-User, Liner-User, Amzn-User, Amazon Quick, Amazon-Bedrock-AgentCore-Browser, kagi-fetcher, Tabstack |
+| search | OAI-SearchBot, Claude-SearchBot, PerplexityBot, DuckAssistBot, YouBot, ExaSearchBot, ShapBot, Kimi-SearchBot, MistralAI-Index, LinerBot, Amzn-SearchBot, PhindBot, LinkupBot, TavilyBot, FirecrawlAgent, Context7-Crawler, Cloudflare-AI-Search, AzureAI-SearchBot, Google-CloudVertexBot, Amazon Bedrock Knowledge Bases, amazon-kendra, amazon-QBusiness, atlassian-bot |
+| training | GPTBot, ClaudeBot, Anthropic-ai, Google-Extended, GoogleOther, Applebot-Extended, Meta-ExternalAgent, FacebookBot, MistralAI-Training, KimiBot, cohere-ai, cohere-training-data-crawler, Amazonbot, Bytespider, CCBot, ElevenlabsCrawler, Ai2Bot, Diffbot, ImagesiftBot, Omgilibot, webzio-extended, img2dataset, laion-huggingface-processor, ClueWeb-Crawler, Timpibot, ICC-Crawler, VelenPublicWebCrawler, SBIntuitionsBot |
 
 The full list is exported as `KNOWN_AGENTS`.
+
+### Choosing which agents get markdown
+
+The `agents` option adds agents, removes them or turns user agent detection off. `include` takes literal user agent substrings or definitions with a regex, a name, a vendor and a purpose, and is checked before the built-in list. `exclude` takes agent names.
+
+```ts
+agentside({
+  routes,
+  agents: {
+    // Codex and other shell-based agents fetch pages with curl.
+    include: ["curl/", { pattern: /AcmeAgent\/\d/, name: "AcmeAgent", vendor: "Acme", purpose: "user-action" }],
+    exclude: ["GPTBot", "Bytespider"],
+  },
+});
+```
+
+Set `defaults: false` to use only your own `include` list, or `agents: false` to stop serving markdown by user agent, leaving `.md` URLs and the `Accept` header. A string in `include` becomes an agent named after the string, with vendor `"Custom"` and purpose `"user-action"`. Regex flags are ignored and matching is always case-insensitive.
+
+`createAgentDetector(options)` builds the same detector for your own code. It returns `detect`, the resulting `agents` list and the combined regex `pattern`. Pass the same options to [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) so static pages detect the same agents.
 
 ## Markdown response headers
 

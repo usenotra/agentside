@@ -1,13 +1,13 @@
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { detectAgent } from "./agents.js";
+import { createAgentDetector, detectAgent } from "./agents.js";
 import { make, markdownResponse } from "./core.js";
 import { negotiateFormat } from "./negotiate.js";
 import { toMarkdownPath, toPagePath } from "./text.js";
 import type { Agent, AgentsideConfig, RemoteSource, RenderContext } from "./types.js";
 
-export { detectAgent, KNOWN_AGENTS } from "./agents.js";
+export { createAgentDetector, detectAgent, KNOWN_AGENTS, type AgentDetector } from "./agents.js";
 export { InvalidConfig, NotFound, PrerenderFailed, RemoteFailed, RenderFailed, SourceTimeout, FileFailed, type ServeError } from "./errors.js";
 export { negotiateFormat } from "./negotiate.js";
 export { estimateTokens, normalizeUnicode, toMarkdownPath } from "./text.js";
@@ -56,6 +56,8 @@ export function agentside(config: AgentsideConfig) {
     )
   );
   const skip = config.skip ?? [];
+  const detect =
+    config.agents === undefined ? detectAgent : config.agents === false ? () => null : createAgentDetector(config.agents).detect;
 
   const isSkipped = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
@@ -108,7 +110,7 @@ export function agentside(config: AgentsideConfig) {
     request: Request,
     pathname: string,
     onPageUrl: boolean,
-    agent = detectAgent(request.headers.get("user-agent"))
+    agent = detect(request.headers.get("user-agent"))
   ) => Effect.runPromise(respond(request, pathname, agent, onPageUrl));
 
   return {
@@ -128,7 +130,7 @@ export function agentside(config: AgentsideConfig) {
 
       const accept = request.headers.get("accept");
       const format = negotiateFormat(accept, config.accept ?? "contains");
-      const agent = detectAgent(request.headers.get("user-agent"));
+      const agent = detect(request.headers.get("user-agent"));
       if (format === "markdown" || agent) {
         const response = await render(request, pathname, true, agent);
         if (response.ok) return response;

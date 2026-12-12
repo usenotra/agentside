@@ -30,13 +30,13 @@ export default {
 };
 ```
 
-Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent (ChatGPT-User, Claude-User, PerplexityBot and others). Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
+Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and crawlers (GPTBot, ClaudeBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["GPTBot"] }` adds or removes agents. Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
 
 ## Why not Dualmark?
 
 Agentside does what [Dualmark](https://github.com/dodopayments/dualmark) does, with these differences:
 
-- **Faster.** Agent detection is one precompiled regex, routes are a map lookup and rendered markdown is cached with concurrent requests deduped. See the benchmarks below.
+- **Faster.** Agent detection is a keyword prefilter that picks the few patterns worth running, routes are a map lookup and rendered markdown is cached with concurrent requests deduped. See the benchmarks below.
 - **Failures don't break pages.** A twin that throws, times out or doesn't exist falls back to the HTML page for agents that accept HTML. An explicit `.md` request gets a 404 or a 503 with `Retry-After` rather than an unhandled exception.
 - **Remote sources.** `remote()` fetches markdown from a CMS or another deployment, with a timeout and retries on 5xx and network errors.
 - **Per-agent variants.** Show ChatGPT one version and Claude another, with automatic fallback to the original if the variant fails. Every response says which variant it served (`X-Agentside-Variant`) and `onServe` reports each exposure.
@@ -45,17 +45,19 @@ Agentside does what [Dualmark](https://github.com/dodopayments/dualmark) does, w
 
 ## Benchmarks
 
-`bun run bench` compares agentside 0.1.0 with `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.0 (Apple M5). Lower is better.
+`bun run bench` compares the current agentside with `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.5 (Apple M5). Lower is better.
 
 | Scenario | Dualmark | Agentside | Speedup |
 | --- | --- | --- | --- |
-| Agent detection, browser user agent | 513 ns | 43 ns | 11.8x |
-| Agent detection, AI bot user agent | 485 ns | 54 ns | 9.0x |
-| Accept negotiation, browser header | 464 ns | 244 ns | 1.9x |
-| Unicode normalisation, 5 KB of markdown | 23.4 µs | 7.1 µs | 3.3x |
-| Browser request that gets HTML | 2.03 µs | 1.40 µs | 1.5x |
-| Agent request, route 200 of 200 | 38.1 µs | 2.76 µs (16.2 µs without cache) | 13.8x |
-| `.md` request on a parameterised route | 38.9 µs | 2.44 µs (16.0 µs without cache) | 15.9x |
+| Agent detection, browser user agent | 508 ns | 132 ns | 3.8x |
+| Agent detection, AI bot user agent | 517 ns | 47 ns | 11.0x |
+| Accept negotiation, browser header | 438 ns | 221 ns | 2.0x |
+| Unicode normalisation, 5 KB of markdown | 21.8 µs | 6.7 µs | 3.3x |
+| Browser request that gets HTML | 1.83 µs | 1.36 µs | 1.3x |
+| Agent request, route 200 of 200 | 38.3 µs | 2.94 µs (15.6 µs without cache) | 13.0x |
+| `.md` request on a parameterised route | 36.7 µs | 2.37 µs (15.4 µs without cache) | 15.5x |
+
+Agentside checks about 90 agent patterns to Dualmark's 24. A browser user agent has to be ruled out against all of them, which is why that row is the closest.
 
 Failure behaviour from the same script:
 

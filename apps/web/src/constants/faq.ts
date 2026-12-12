@@ -19,7 +19,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
   {
     question: "How does Agentside recognise an AI agent?",
     answer:
-      "It matches the user agent against a built-in list that includes GPTBot, ClaudeBot and PerplexityBot, and it tags each match with a vendor and a purpose. A client that is missing from the list still gets markdown when it sends Accept: text/markdown or requests a .md URL.",
+      "It matches the user agent against about 90 patterns, covering coding agents such as Claude Code, Cursor and GitHub Copilot as well as crawlers such as GPTBot and PerplexityBot, and it tags each match with a vendor and a purpose. You can add your own agents, such as curl, or remove any of them. A client that is missing from the list still gets markdown when it sends Accept: text/markdown or requests a .md URL.",
   },
   {
     question: "Do I need to know Effect to use it?",

@@ -8,6 +8,23 @@ export interface Agent {
   readonly purpose: AgentPurpose;
 }
 
+export interface AgentDefinition {
+  /** A literal user agent substring, or a regex (its flags are ignored; matching is case-insensitive). */
+  readonly pattern: string | RegExp;
+  readonly name: string;
+  readonly vendor?: string;
+  readonly purpose?: AgentPurpose;
+}
+
+export interface AgentsOptions {
+  /** Keep the built-in list. Defaults to `true`. */
+  readonly defaults?: boolean;
+  /** Extra agents, as literal user agent substrings (such as `"curl/"`) or definitions. Checked before the built-in list. */
+  readonly include?: readonly (string | AgentDefinition)[];
+  /** Agent names to stop detecting, case-insensitive, such as `"GPTBot"`. */
+  readonly exclude?: readonly string[];
+}
+
 export interface RenderContext {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
@@ -51,6 +68,8 @@ export interface AgentsideConfig {
   readonly routes: Readonly<Record<string, Source>>;
   readonly variants?: Readonly<Record<string, readonly Variant[]>>;
   readonly skip?: readonly string[];
+  /** Which user agents get markdown on ordinary URLs. `false` turns user agent detection off. */
+  readonly agents?: AgentsOptions | false;
   readonly cache?: { readonly ttlMs?: number; readonly capacity?: number } | false;
   readonly timeoutMs?: number;
   readonly retries?: number;

@@ -24,6 +24,7 @@ function agentside(config: AgentsideConfig): {
 | `variants` | `Record<string, Variant[]>` | `{}` | Variants per route pattern. See [A/B variants](/variants). |
 | `accept` | `"contains" \| "q-value"` | `"contains"` | `"contains"` serves markdown whenever `Accept` mentions `text/markdown` or `text/x-markdown` without `q=0`, matching CDN rules that can't parse q-values. `"q-value"` weighs q-values strictly. See [Content negotiation](/negotiation#the-accept-header). |
 | `skip` | `string[]` | `[]` | Path prefixes that `handle` never touches. |
+| `agents` | `AgentsOptions \| false` | built-in list | Which user agents get markdown: `{ defaults?, include?, exclude? }`, or `false` to turn user agent detection off. See [Agent detection](/negotiation#choosing-which-agents-get-markdown). |
 | `cache` | `{ ttlMs?, capacity? } \| false` | `{ ttlMs: 300000, capacity: 1000 }` | In-memory cache settings. See [Caching](/caching). |
 | `timeoutMs` | `number` | `5000` | Timeout for each source load, including retries. |
 | `retries` | `number` | `2` | Retries for remote sources on network errors and `408`, `429`, `500`, `502`, `503` and `504` responses. |
@@ -70,6 +71,19 @@ interface Agent {
   readonly purpose: AgentPurpose;
 }
 
+interface AgentDefinition {
+  readonly pattern: string | RegExp;
+  readonly name: string;
+  readonly vendor?: string;
+  readonly purpose?: AgentPurpose;
+}
+
+interface AgentsOptions {
+  readonly defaults?: boolean;
+  readonly include?: readonly (string | AgentDefinition)[];
+  readonly exclude?: readonly string[];
+}
+
 interface RenderContext {
   readonly path: string;
   readonly params: Readonly<Record<string, string>>;
@@ -93,6 +107,7 @@ interface ServeEvent {
 | --- | --- | --- |
 | `detectAgent` | `(userAgent: string \| null \| undefined) => Agent \| null` | Detects a known AI agent from a user agent. |
 | `KNOWN_AGENTS` | `readonly Agent[]` | Every agent `detectAgent` recognizes. |
+| `createAgentDetector` | `(options?: AgentsOptions) => AgentDetector` | Builds a detector with extra or excluded agents. Returns `{ detect, agents, pattern }`. |
 | `negotiateFormat` | `(accept: string \| null \| undefined, mode?: "q-value" \| "contains") => Format \| null` | Picks markdown or HTML from an `Accept` header, or `null` when neither is acceptable. `mode` defaults to `"q-value"`. |
 | `toMarkdownPath` | `(pathname: string) => string` | Maps a page path to its twin URL, `/pricing` to `/pricing.md` and `/` to `/index.md`. |
 | `estimateTokens` | `(text: string) => number` | The whitespace-based estimate sent as `X-Markdown-Tokens`. |
@@ -223,7 +238,7 @@ function llmsFullTxt(pages: readonly PrerenderedPage[], options?: { siteUrl?: st
 ### vercelRoutes
 
 ```ts
-function vercelRoutes(paths?: readonly string[]): {
+function vercelRoutes(paths?: readonly string[], options?: { agents?: AgentsOptions | false }): {
   routes: Array<{
     src: string;
     dest?: string;
@@ -241,14 +256,14 @@ import { vercelRoutes } from "@usenotra/agentside/build";
 await Bun.write("vercel.json", JSON.stringify(vercelRoutes(), null, 2));
 ```
 
-Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension; with `paths` it covers only those pages.
+Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension; with `paths` it covers only those pages. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent.
 
 `routes` can't be combined with `rewrites`, `redirects`, `headers`, `cleanUrls` or `trailingSlash` in the same `vercel.json`.
 
 ### applyVercelBuildOutput
 
 ```ts
-function applyVercelBuildOutput(options?: { outputDir?: string; paths?: readonly string[] }): Promise<void>;
+function applyVercelBuildOutput(options?: { outputDir?: string; paths?: readonly string[]; agents?: AgentsOptions | false }): Promise<void>;
 ```
 
 Reads `config.json` in `outputDir` (default `.vercel/output`), inserts the routes from `vercelRoutes(paths)` just before `{ "handle": "filesystem" }` and writes it back. Run it after a framework build that emits the Build Output API, such as `@astrojs/vercel`, SvelteKit's `adapter-vercel` or Nuxt's `vercel` preset.
