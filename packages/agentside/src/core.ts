@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import { InvalidConfig, NotFound, RemoteFailed, RenderFailed, SourceTimeout, type ServeError } from "./errors.js";
 import { estimateTokens, normalizeUnicode } from "./text.js";
-import type { Agent, AgentsideConfig, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
+import type { Agent, AgentsideConfig, CacheControlContext, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
 
 export const CONTROL = "control";
 
@@ -347,19 +347,27 @@ export const layer = (config: AgentsideConfig) => Layer.effect(Agentside, make(c
 
 export const layerFetch = (config: AgentsideConfig) => layer(config).pipe(Layer.provide(FetchHttpClient.layer));
 
+export const DEFAULT_CACHE_CONTROL = "public, max-age=3600";
+
+export function cacheControlFor(config: Pick<AgentsideConfig, "cacheControl">, context: CacheControlContext) {
+  const value = typeof config.cacheControl === "function" ? config.cacheControl(context) : config.cacheControl;
+  return value ?? DEFAULT_CACHE_CONTROL;
+}
+
 export function markdownResponse(
   body: string,
   config: AgentsideConfig,
   status = 200,
   extra?: Record<string, string>,
-  tokens = estimateTokens(body)
+  tokens = estimateTokens(body),
+  context: { readonly path?: string; readonly variant?: string | null } = {}
 ) {
   const headers = new Headers({
     "Content-Type": "text/markdown; charset=utf-8",
     "X-Content-Type-Options": "nosniff",
     "X-Markdown-Tokens": String(tokens),
     Vary: "Accept, User-Agent",
-    "Cache-Control": config.cacheControl ?? "public, max-age=3600",
+    "Cache-Control": cacheControlFor(config, { path: context.path ?? "", status, variant: context.variant ?? null }),
     ...extra,
   });
   if (config.noindex !== false) headers.set("X-Robots-Tag", "noindex");

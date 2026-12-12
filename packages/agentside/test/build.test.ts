@@ -240,6 +240,23 @@ describe("vercelRoutes", () => {
     expect(rewrites.some((route) => route.src === "^/$" && route.dest === "/index.md")).toBe(true);
   });
 
+  test("/x/.md and listed /x/index.md redirect to /x.md before any other route", () => {
+    const target = (routes: ReturnType<typeof vercelRoutes>["routes"], path: string) => {
+      const route = routes.find((candidate) => new RegExp(candidate.src).test(path));
+      if (!route || !("status" in route) || route.status !== 308) return null;
+      return path.replace(new RegExp(route.src), (route.headers as Record<string, string>)["Location"] ?? "");
+    };
+    const all = vercelRoutes().routes;
+    expect(target(all, "/docs/start/.md")).toBe("/docs/start.md");
+    expect(target(all, "/.md")).toBe("/index.md");
+    expect(target(all, "/docs/index.md")).toBeNull();
+    const listed = vercelRoutes(["/pricing", "/docs", "/docs/index"]).routes;
+    expect(target(listed, "/pricing/index.md")).toBe("/pricing.md");
+    expect(target(listed, "/pricing/.md")).toBe("/pricing.md");
+    expect(target(listed, "/docs/index.md")).toBeNull();
+    expect(target(listed, "/other/.md")).toBeNull();
+  });
+
   test(".md URLs get noindex, rewritten page URLs don't, and both carry the control variant (0.4.5, 0.4.7)", () => {
     const { routes } = vercelRoutes();
     const headers = (route: (typeof routes)[number] | undefined): Record<string, string> => route?.headers ?? {};

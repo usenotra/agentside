@@ -23,6 +23,10 @@ Vary: Accept, User-Agent
 
 Set `linkHeader: false` to leave HTML responses without the `Link` header.
 
+## Trailing slashes
+
+A page and its twin each have one canonical URL. `/pricing/` with `Accept: text/markdown` or a known agent gets the `/pricing` twin, with its canonical link pointing at `/pricing`, and its HTML page links to `/pricing.md`. `/pricing/.md` gets a `308` redirect to `/pricing.md`, and so does `/pricing/index.md` when `/pricing` is a route and `/pricing/index` isn't. `/.md` redirects to `/index.md`. Redirects keep the query string. [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) and the [Netlify edge function](/static-sites#netlify) redirect the same URLs.
+
 ## The Accept header
 
 By default `handle` serves markdown whenever `Accept` contains `text/markdown` or the older `text/x-markdown`, whatever its q-value, unless that q-value is `0`. That is the only rule a CDN can express, so `handle` and the routes from [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) always agree on the same request.
@@ -87,7 +91,7 @@ Markdown responses carry these headers.
 | `Content-Type` | `text/markdown; charset=utf-8` |
 | `X-Agentside-Variant` | The variant id that was served, `control` by default. Only on 200 responses from `handle`; `vercelRoutes()` has no variants and sets `control` on every markdown response. |
 | `X-Markdown-Tokens` | A whitespace-based token estimate of the body. |
-| `Cache-Control` | `public, max-age=3600`, or your `cacheControl`. |
+| `Cache-Control` | `public, max-age=3600`, or your `cacheControl`, which can be a function of `{ path, status, variant }`. |
 | `Vary` | `Accept, User-Agent` |
 | `X-Robots-Tag` | `noindex` on `.md` URLs, unless you set `noindex: false` (`vercelRoutes()` takes no config and always sets it). On markdown that `handle` negotiates on the page URL only with `noindex: true`, and never on `vercelRoutes()` rewrites. |
 | `X-Content-Type-Options` | `nosniff` |
