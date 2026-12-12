@@ -11,7 +11,7 @@ export const FEATURES: readonly Feature[] = [
     rows: [
       ["GET /pricing.md", "text/markdown"],
       ["Accept: text/markdown", "text/markdown"],
-      ["User-Agent: GPTBot/1.2", "text/markdown"],
+      ["User-Agent: GPTBot/1.4", "text/markdown"],
       ["Accept: text/html", "text/html with a Link header"],
       ["Accept: application/json", "406 Not Acceptable"],
       ["POST /pricing", "Passed to your app"],

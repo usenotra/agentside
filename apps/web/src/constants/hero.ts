@@ -25,7 +25,7 @@ export const BROWSER_EXCHANGE: readonly ExchangeLine[] = [
 export const AGENT_EXCHANGE: readonly ExchangeLine[] = [
   ["req", "GET /pricing"],
   ["head", "Accept: */*"],
-  ["mark", "User-Agent: GPTBot/1.2"],
+  ["mark", "User-Agent: GPTBot/1.4"],
   ["gap", ""],
   ["status", "200 OK"],
   ["mark", "Content-Type: text/markdown; charset=utf-8"],
