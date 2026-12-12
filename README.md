@@ -32,6 +32,8 @@ export default {
 
 Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and crawlers (GPTBot, ClaudeBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["GPTBot"] }` adds or removes agents. Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
 
+Twins carry a `rel="canonical"` link back to their page. Pass `llms: { title: "Acme" }` and `handle` also serves `/llms.txt` and `/llms-full.txt` built from your routes, linked from every page with `rel="describedby"`.
+
 ## Why not Dualmark?
 
 Agentside does what [Dualmark](https://github.com/dodopayments/dualmark) does, with these differences:

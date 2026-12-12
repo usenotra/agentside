@@ -57,3 +57,22 @@ export function llmsFullTxt(pages: readonly PrerenderedPage[], options: { readon
     .map((page) => `Source: ${base(options.siteUrl)}${page.path}\n\n${page.markdown.trim()}`)
     .join("\n\n---\n\n")}\n`;
 }
+
+export function markdownTitle(markdown: string): string | undefined {
+  let fence: string | null = null;
+  for (const line of markdown.split(/\r\n?|\n/)) {
+    if (fence !== null) {
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+      if (closing && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
+      continue;
+    }
+    const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (opening) {
+      fence = opening;
+      continue;
+    }
+    const title = /^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1]?.trim();
+    if (title) return title;
+  }
+  return undefined;
+}

@@ -83,8 +83,14 @@ export interface AgentsideConfig {
   readonly linkHeader?: boolean;
   readonly normalize?: boolean;
   readonly accept?: "q-value" | "contains";
+  readonly siteUrl?: string;
+  readonly llms?: RuntimeLlmsOptions | false;
   readonly onServe?: (event: ServeEvent) => void;
   readonly onError?: (error: unknown, path: string) => void;
+}
+
+export interface RuntimeLlmsOptions extends Omit<LlmsOptions, "siteUrl"> {
+  readonly paths?: readonly string[] | ((request: Request) => Awaitable<readonly string[]>);
 }
 
 export interface HtmlToMarkdownOptions {

@@ -10,6 +10,8 @@ import type { AgentsOptions } from "./types.js";
 export interface VercelRoutesOptions {
   /** The same agent options as `agentside({ agents })`, so static and on-demand pages detect the same user agents. */
   readonly agents?: AgentsOptions | false;
+  readonly siteUrl?: string;
+  readonly llms?: boolean;
 }
 
 // Vercel header conditions take a regex without flags, so letters are matched in both cases by hand, the way
@@ -75,16 +77,20 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
     Vary: "Accept, User-Agent",
     "X-Agentside-Variant": "control",
   };
-  const markdownUrlHeaders = { ...markdownHeaders, "X-Robots-Tag": "noindex" };
+  const origin = (options.siteUrl ?? "").replace(/\/+$/, "");
+  const links = (...values: string[]) => [...values, ...(options.llms ? ['</llms.txt>; rel="describedby"; type="text/plain"'] : [])].join(", ");
+  const markdownAt = (page: string) => ({ ...markdownHeaders, Link: links(`<${origin}${page}>; rel="canonical"`) });
+  const markdownUrlAt = (page: string) => ({ ...markdownAt(page), "X-Robots-Tag": "noindex" });
   const nested = paths?.filter((path) => path !== "/").map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pagePattern = nested ? `(${nested.join("|")})` : "((?!.*\\.).*[^/])";
   const routes = [
-    { src: "^/(.+)\\.md$", headers: markdownUrlHeaders, continue: true },
+    { src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true },
+    { src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true },
     ...(!paths || paths.includes("/")
       ? [
           {
             src: "^/$",
-            headers: { Vary: "Accept, User-Agent", Link: '</index.md>; rel="alternate"; type="text/markdown"' },
+            headers: { Vary: "Accept, User-Agent", Link: links('</index.md>; rel="alternate"; type="text/markdown"') },
             continue: true,
           },
         ]
@@ -93,17 +99,17 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
       ? [
           {
             src: `^/${pagePattern}/?$`,
-            headers: { Vary: "Accept, User-Agent", Link: '</$1.md>; rel="alternate"; type="text/markdown"' },
+            headers: { Vary: "Accept, User-Agent", Link: links('</$1.md>; rel="alternate"; type="text/markdown"') },
             continue: true,
           },
         ]
       : []),
     ...conditions.flatMap((condition) => [
       ...(!paths || paths.includes("/")
-        ? [{ src: "^/$", ...condition, dest: "/index.md", headers: markdownHeaders }]
+        ? [{ src: "^/$", ...condition, dest: "/index.md", headers: markdownAt("/") }]
         : []),
       ...(!nested || nested.length > 0
-        ? [{ src: `^/${pagePattern}/?$`, ...condition, dest: "/$1.md", headers: markdownHeaders }]
+        ? [{ src: `^/${pagePattern}/?$`, ...condition, dest: "/$1.md", headers: markdownAt("/$1") }]
         : []),
     ]),
   ];

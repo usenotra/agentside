@@ -3,9 +3,10 @@ import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
 import { make, markdownResponse } from "./core.js";
+import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
-import { toMarkdownPath, toPagePath } from "./text.js";
-import type { Agent, AgentsideConfig, RemoteSource, RenderContext } from "./types.js";
+import { staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";
+import type { Agent, AgentsideConfig, PrerenderedPage, RemoteSource, RenderContext } from "./types.js";
 
 export { createAgentDetector, detectAgent, KNOWN_AGENTS, type AgentDetector } from "./agents.js";
 export { InvalidConfig, NotFound, PrerenderFailed, RemoteFailed, RenderFailed, SourceTimeout, FileFailed, type ServeError } from "./errors.js";
@@ -14,6 +15,8 @@ export { estimateTokens, normalizeUnicode, toMarkdownPath } from "./text.js";
 export type * from "./types.js";
 
 const SERVABLE_METHODS = new Set(["GET", "HEAD"]);
+const LLMS_CONCURRENCY = 16;
+const LLMS_LINK = '</llms.txt>; rel="describedby"; type="text/plain"';
 const ACCEPTS_HTML = /(^|,)\s*(\*\/\*|text\/html)/i;
 
 function requestHtml(request: Request) {
@@ -62,6 +65,8 @@ export function agentside(config: AgentsideConfig) {
   const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
   const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
+  const llms = config.llms || null;
+  const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
 
   const respond = Effect.fnUntraced(function* (
     request: Request,
@@ -89,7 +94,10 @@ export function agentside(config: AgentsideConfig) {
               request.method === "HEAD" ? "" : body,
               config,
               200,
-              { "X-Agentside-Variant": variant },
+              {
+                "X-Agentside-Variant": variant,
+                Link: [`<${origin(request)}${path}>; rel="canonical"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+              },
               tokens
             );
           }),
@@ -114,6 +122,46 @@ export function agentside(config: AgentsideConfig) {
     agent = detect(request.headers.get("user-agent"))
   ) => Effect.runPromise(respond(request, pathname, agent, onPageUrl));
 
+  const llmsPages = async (request: Request, options: NonNullable<typeof llms>) => {
+    const paths = typeof options.paths === "function" ? await options.paths(request) : (options.paths ?? staticRoutePaths(config.routes));
+    const rank = new Map((options.order ?? []).map((path, index) => [path, index]));
+    const load = (path: string) => {
+      const page = new Request(new URL(path, request.url), { headers: request.headers });
+      return service.serve(path, page, null).pipe(
+        Effect.map(({ body }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description: "", markdown: body })),
+        Effect.catch((error) =>
+          Effect.sync(() => {
+            if (error._tag !== "NotFound") config.onError?.(error, path);
+            return null;
+          })
+        )
+      );
+    };
+    const pages = await Effect.runPromise(
+      Effect.forEach(
+        paths.filter((path) => !isSkipped(path)),
+        load,
+        { concurrency: LLMS_CONCURRENCY }
+      )
+    );
+    return pages
+      .filter((page): page is PrerenderedPage => page !== null)
+      .sort((left, right) => (rank.get(left.path) ?? Infinity) - (rank.get(right.path) ?? Infinity));
+  };
+
+  const serveLlms = async (request: Request, full: boolean, options: NonNullable<typeof llms>) => {
+    const pages = await llmsPages(request, options);
+    const siteUrl = origin(request);
+    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, full: options.full ?? true, siteUrl });
+    return new Response(request.method === "HEAD" ? null : body, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": config.cacheControl ?? "public, max-age=3600",
+      },
+    });
+  };
+
   return {
     serve: (request: Request, pathname = new URL(request.url).pathname) => render(request, pathname, false),
 
@@ -121,6 +169,10 @@ export function agentside(config: AgentsideConfig) {
       if (!SERVABLE_METHODS.has(request.method)) return next();
       const { pathname } = new URL(request.url);
       if (isSkipped(pathname)) return next();
+
+      if (llms && (pathname === "/llms.txt" || pathname === "/llms-full.txt")) {
+        return serveLlms(request, pathname === "/llms-full.txt", llms);
+      }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.
       if (!service.match(toPagePath(pathname))) return next();
@@ -151,7 +203,7 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(response, { Vary: "Accept, User-Agent" });
       }
       return setHeaders(response, {
-        Link: `<${toMarkdownPath(pathname)}>; rel="alternate"; type="text/markdown"`,
+        Link: [`<${toMarkdownPath(pathname)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },

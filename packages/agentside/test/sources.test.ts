@@ -12,11 +12,15 @@ const cms = Bun.serve({
     if (pathname === "/missing") return new Response("nope", { status: 404 });
     if (pathname === "/flaky") return ++flakyCalls === 1 ? new Response("busy", { status: 503 }) : new Response("# Recovered");
     if (pathname === "/down") return new Response("down", { status: 500 });
-    if (pathname === "/hang") return new Promise<Response>(() => {});
+    if (pathname === "/hang") {
+      return new Promise<Response>((resolve) => request.signal.addEventListener("abort", () => resolve(new Response(null))));
+    }
     return new Response("?", { status: 400 });
   },
 });
-afterAll(() => cms.stop(true));
+afterAll(() => {
+  void cms.stop(true);
+});
 const at = (path: string) => `http://localhost:${cms.port}${path}`;
 
 const md = (path: string) => new Request(`https://example.com${path}`);

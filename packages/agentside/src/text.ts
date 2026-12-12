@@ -50,3 +50,9 @@ export function toPagePath(pathname: string): string {
   const stripped = pathname.replace(/\.md$/, "").replace(/\/+$/, "");
   return stripped === "" || stripped === "/index" ? "/" : stripped;
 }
+
+export function staticRoutePaths(routes: Readonly<Record<string, unknown>>): string[] {
+  return Object.keys(routes)
+    .filter((pattern) => !pattern.includes("["))
+    .map((pattern) => (pattern.length > 1 ? pattern.replace(/\/+$/, "") : pattern));
+}

@@ -7,7 +7,7 @@ import { make } from "./core.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
 import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
 import { base, llmsFullTxt, llmsTxt } from "./llms.js";
-import { normalizeUnicode, toMarkdownPath } from "./text.js";
+import { normalizeUnicode, staticRoutePaths, toMarkdownPath } from "./text.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
 
 const CONCURRENCY = 16;
@@ -66,7 +66,7 @@ function isExcluded(path: string, exclude: readonly string[]) {
 
 export const prerender = Effect.fn("Agentside.prerender")(function* (config: AgentsideConfig, options: PrerenderOptions) {
   const service = yield* make({ ...config, cache: false });
-  const paths = options.paths ?? Object.keys(config.routes).filter((pattern) => !pattern.includes("["));
+  const paths = options.paths ?? staticRoutePaths(config.routes);
   const siteUrl = options.siteUrl ?? "http://localhost";
 
   const results = yield* Effect.forEach(
