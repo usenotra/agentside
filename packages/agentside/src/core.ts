@@ -11,6 +11,7 @@ export const CONTROL = "control";
 export const HTML_FETCH_HEADER = "x-agentside-fetch";
 
 const MAX_REDIRECTS = 5;
+const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 
 interface ParamRoute {
   readonly pattern: string;
@@ -110,9 +111,9 @@ const checkHtmlSources = Effect.fn("Agentside.checkHtmlSources")(function* (conf
     ...Object.entries(config.variants ?? {}).flatMap(([pattern, list]) => list.map((variant) => [pattern, variant.source] as const)),
   ];
   for (const [pattern, source] of sources) {
-    if (typeof source !== "object" || source._tag !== "html" || source.html) continue;
+    if (typeof source !== "object" || source._tag !== "html") continue;
     const origins = [...(source.siteUrl === undefined ? [] : [source.siteUrl]), ...(source.origins ?? [])];
-    if (origins.length === 0) {
+    if (origins.length === 0 && !source.html) {
       return yield* new InvalidConfig({
         message: `route "${pattern}": fromHtml() needs a siteUrl (or origins) to fetch pages from, or an html function`,
       });
@@ -195,7 +196,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       }
       // Anything but HTML, such as a markdown twin the app negotiated anyway, is not converted.
       const type = response.headers["content-type"] ?? "text/html";
-      if (!/html/i.test(type)) {
+      if (!HTML_TYPES.has(type.split(";")[0]?.trim().toLowerCase() ?? "")) {
         return yield* new RemoteFailed({ path: context.path, url, cause: new Error(`fromHtml: expected HTML, got ${type}`) });
       }
       return { html: yield* response.text.pipe(Effect.mapError(remoteFailed)), url };
@@ -204,7 +205,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const renderHtml = Effect.fn("Agentside.renderHtml")(function* (source: HtmlSource, context: RenderContext) {
     const page = source.html ? { html: yield* renderLocal(source.html, context), url: undefined } : yield* fetchPage(source, context);
-    if (!page?.html) return null;
+    if (page === null || page.html === null || page.html === undefined) return null;
     // Relative links resolve against the page. With siteUrl, its path is moved onto siteUrl, so links in HTML fetched
     // from another origin still point at the public site.
     const path = page.url === undefined ? context.path : new URL(page.url).pathname;

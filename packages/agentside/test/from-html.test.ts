@@ -23,6 +23,9 @@ function page(pathname: string): Response | Promise<Response> {
   if (pathname === "/docs/slow") return Bun.sleep(30).then(() => html("<h1>Slow</h1>"));
   if (pathname === "/docs/flaky") return hits[pathname] === 1 ? html("busy", 503) : html("<h1>Recovered</h1>");
   if (pathname === "/docs/down") return html("down", 500);
+  if (pathname === "/docs/htmlx") return new Response("<h1>X</h1>", { headers: { "Content-Type": "text/htmlx" } });
+  if (pathname === "/docs/vnd") return new Response("<h1>V</h1>", { headers: { "Content-Type": "application/vnd.foo+html" } });
+  if (pathname === "/docs/xhtml") return new Response("<h1>Xhtml</h1>", { headers: { "Content-Type": "Application/XHTML+XML; charset=utf-8" } });
   if (pathname === "/docs/plain") return new Response("# Already markdown", { headers: { "Content-Type": "text/markdown" } });
   if (pathname === "/docs/old") return new Response(null, { status: 301, headers: { Location: "/docs/guide" } });
   if (pathname === "/docs/away") return new Response(null, { status: 302, headers: { Location: elsewhere("/docs/guide") } });
@@ -124,8 +127,10 @@ describe("fromHtml()", () => {
   });
 
   test("a response that is not HTML is not converted", async () => {
-    const { response } = await get({}, "/docs/plain.md");
-    expect(response.status).toBe(503);
+    for (const path of ["/docs/plain.md", "/docs/htmlx.md", "/docs/vnd.md"]) {
+      expect((await get({}, path)).response.status).toBe(503);
+    }
+    expect((await get({}, "/docs/xhtml.md")).body).toBe("# Xhtml\n");
   });
 
   test("the fetch is never negotiated into markdown, whatever the handler's agents and headers", async () => {
@@ -133,6 +138,13 @@ describe("fromHtml()", () => {
     const { body } = await get({ routes, agents: { include: ["agentside"] } }, "/docs/guide.md");
     expect(body).toContain("# Guide");
     expect(hits["/docs/guide"]).toBe(1);
+  });
+
+  test("the HTML for a fetch varies on its marker, so a shared cache never serves it to an agent", async () => {
+    instance = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) } });
+    const response = await fetch(`${origin}/docs/guide`, { headers: { "x-agentside-fetch": "html", "user-agent": GPTBOT } });
+    expect(await response.text()).toContain("<h1>Guide</h1>");
+    expect(response.headers.get("vary")?.toLowerCase()).toContain("x-agentside-fetch");
   });
 
   test("follows redirects on a trusted origin", async () => {
@@ -151,6 +163,12 @@ describe("fromHtml()", () => {
     const response = await md.serve(new Request("https://example.com/p/hello.md"));
     expect(await response.text()).toBe("# hello\n\nx\n");
   });
+
+  test("an empty page is still a twin; only null or undefined means none", async () => {
+    const md = agentside({ routes: { "/empty": fromHtml({ html: () => "" }), "/none": fromHtml({ html: () => null }) } });
+    expect((await md.serve(new Request("https://example.com/empty.md"))).status).toBe(200);
+    expect((await md.serve(new Request("https://example.com/none.md"))).status).toBe(404);
+  });
 });
 
 describe("fromHtml() origins", () => {
@@ -160,6 +178,7 @@ describe("fromHtml() origins", () => {
       /siteUrl/
     );
     expect(() => agentside({ routes: { "/a": fromHtml({ siteUrl: "not a url" }) } })).toThrow(/not a URL/);
+    expect(() => agentside({ routes: { "/a": fromHtml({ html: () => "<h1>A</h1>", siteUrl: "not a url" }) } })).toThrow(/not a URL/);
   });
 
   test("siteUrl pins the origin: a request's Host does not move the fetch", async () => {

@@ -85,7 +85,7 @@ const twins = agentside({
 });
 ```
 
-By default the page is fetched from `siteUrl` at the requested path, so `/docs/setup.md` converts `https://acme.dev/docs/setup`. The request goes back through `handle`, which recognises it and passes it to your app, so it always gets HTML and never its own twin. Responses are handled like `remote()`'s: a 404 or 410 means no twin, transient errors are retried and anything that isn't HTML is a `RemoteFailed`.
+By default the page is fetched from `siteUrl` at the requested path, so `/docs/setup.md` converts `https://acme.dev/docs/setup`. When that URL is served by this app, the request goes back through `handle`, which recognises its `X-Agentside-Fetch` header and passes it to your app, so it gets HTML and never its own twin. A `url` or one of the `origins` can point at another deployment that doesn't know the header, and it must answer with HTML itself. Responses are handled like `remote()`'s: a 404 or 410 means no twin, transient errors are retried and anything that isn't HTML is a `RemoteFailed`.
 
 | Option | Description |
 | --- | --- |
