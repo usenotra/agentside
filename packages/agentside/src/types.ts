@@ -42,7 +42,16 @@ export interface RemoteSource {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-export type Source = string | LocalSource | RemoteSource;
+export interface HtmlSource extends HtmlToMarkdownOptions {
+  readonly _tag: "html";
+  readonly url?: string | ((context: RenderContext) => string);
+  readonly html?: (context: RenderContext) => Awaitable<string | null | undefined>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly origins?: readonly string[];
+  readonly convert: (html: string, options: HtmlToMarkdownOptions) => string;
+}
+
+export type Source = string | LocalSource | RemoteSource | HtmlSource;
 
 export interface AgentMatcher {
   readonly agents?: readonly string[];

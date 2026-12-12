@@ -20,7 +20,7 @@ A negotiated request is one that Agentside answered with markdown because of the
 
 ## Retries
 
-Remote sources retry network errors and `408`, `429`, `500`, `502`, `503` and `504` responses with jittered exponential backoff that starts at 100 milliseconds. Any other status fails immediately because retrying will not change it.
+Remote and HTML sources (`remote()` and `fromHtml()`) retry network errors and `408`, `429`, `500`, `502`, `503` and `504` responses with jittered exponential backoff that starts at 100 milliseconds. Any other status fails immediately because retrying will not change it.
 
 ```ts
 agentside({
@@ -29,11 +29,11 @@ agentside({
 });
 ```
 
-`retries` defaults to `2` and only applies to `remote()` sources. Set it to `0` to fail on the first error.
+`retries` defaults to `2` and only applies to `remote()` and `fromHtml()` sources. Set it to `0` to fail on the first error.
 
 ## Timeouts
 
-Every function and remote source is bounded by `timeoutMs`, which defaults to `5000`. The timeout covers the whole load including retries and fails with `SourceTimeout` when it runs out.
+Every function, remote and HTML source is bounded by `timeoutMs`, which defaults to `5000`. The timeout covers the whole load including retries and fails with `SourceTimeout` when it runs out.
 
 ```ts
 agentside({

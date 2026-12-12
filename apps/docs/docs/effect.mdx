@@ -71,7 +71,7 @@ Provide the layer once at the edge of your app, so every request shares one rout
 
 ## Remote sources
 
-Remote sources use `HttpClient` with `HttpClient.retryTransient`: transport errors and `408`, `429`, `500`, `502`, `503` and `504` responses are retried up to `retries` times (default 2) on a jittered exponential schedule, and the whole load is capped by `timeoutMs`. A `404` means the page has no twin. Any other non-2xx status fails with `RemoteFailed` and its `status`.
+Remote and HTML sources use `HttpClient` with `HttpClient.retryTransient`: transport errors and `408`, `429`, `500`, `502`, `503` and `504` responses are retried up to `retries` times (default 2) on a jittered exponential schedule, and the whole load is capped by `timeoutMs`. A `404` means the page has no twin (`404` or `410` for `fromHtml()`). Any other non-2xx status fails with `RemoteFailed` and its `status`.
 
 ## Prerendering
 
