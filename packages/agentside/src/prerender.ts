@@ -5,8 +5,8 @@ import { Effect, Result } from "effect";
 
 import { make } from "./core.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
-import { htmlToMarkdown, readMeta } from "./html.js";
-import { llmsFullTxt, llmsTxt } from "./llms.js";
+import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
+import { base, llmsFullTxt, llmsTxt } from "./llms.js";
 import { normalizeUnicode, toMarkdownPath } from "./text.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
 
@@ -55,6 +55,11 @@ function pagePath(file: string) {
   return path === "" ? "/" : path;
 }
 
+function frontmatter(fields: Readonly<Record<string, string>>) {
+  const lines = Object.entries(fields).flatMap(([key, value]) => (value ? [`${key}: ${JSON.stringify(value)}`] : []));
+  return `---\n${lines.join("\n")}\n---\n\n`;
+}
+
 function isExcluded(path: string, exclude: readonly string[]) {
   return exclude.some((prefix) => path === prefix || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
 }
@@ -95,13 +100,21 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
   const convert = Effect.fn("Agentside.convertPage")(function* (file: string) {
     const path = pagePath(file);
     const html = yield* readText(join(options.dir, file));
+    const stripped = stripAgentOnly(html);
+    if (stripped !== undefined) yield* writeText(join(outDir, file), stripped);
+    if (!options.includeNoindex && isNoindex(html)) return undefined;
     const converted = yield* Effect.try({
       try: () => htmlToMarkdown(html, options),
       catch: (cause) => new RenderFailed({ path, cause }),
     });
-    const markdown = options.normalize ? normalizeUnicode(converted) : converted;
-    yield* writeText(join(outDir, toMarkdownPath(path)), markdown);
-    return { path, ...readMeta(html), markdown } satisfies PrerenderedPage;
+    const text = (value: string) => (options.normalize ? normalizeUnicode(value) : value);
+    const markdown = text(converted);
+    const meta = readMeta(html);
+    const header = options.frontmatter
+      ? frontmatter({ title: text(meta.title), description: text(meta.description), url: `${base(options.siteUrl)}${path}` })
+      : "";
+    yield* writeText(join(outDir, toMarkdownPath(path)), header + markdown);
+    return { path, ...meta, markdown } satisfies PrerenderedPage;
   });
 
   const results = yield* Effect.forEach(
@@ -113,14 +126,14 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
 
   const rank = new Map((options.llms ? (options.llms.order ?? []) : []).map((path, index) => [path, index]));
   const pages = results
-    .flatMap(({ result }) => (Result.isSuccess(result) ? [result.success] : []))
+    .flatMap(({ result }) => (Result.isSuccess(result) && result.success ? [result.success] : []))
     .sort(
       (left, right) =>
         (rank.get(left.path) ?? Infinity) - (rank.get(right.path) ?? Infinity) || left.path.localeCompare(right.path)
     );
 
   if (options.llms) {
-    yield* writeText(join(outDir, "llms.txt"), llmsTxt(pages, { ...options.llms, siteUrl: options.siteUrl }));
+    yield* writeText(join(outDir, "llms.txt"), llmsTxt(pages, { ...options.llms, full: options.llms.full ?? true, siteUrl: options.siteUrl }));
     yield* writeText(join(outDir, "llms-full.txt"), llmsFullTxt(pages, { siteUrl: options.siteUrl }));
   }
   return pages;

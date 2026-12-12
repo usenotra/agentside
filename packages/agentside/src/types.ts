@@ -90,6 +90,7 @@ export interface AgentsideConfig {
 export interface HtmlToMarkdownOptions {
   readonly selector?: string;
   readonly siteUrl?: string;
+  readonly excludeSelectors?: readonly string[];
 }
 
 export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
@@ -98,6 +99,8 @@ export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
   readonly exclude?: readonly string[];
   readonly llms?: LlmsOptions | false;
   readonly normalize?: boolean;
+  readonly includeNoindex?: boolean;
+  readonly frontmatter?: boolean;
 }
 
 export interface LlmsLink {
@@ -113,6 +116,7 @@ export interface LlmsOptions {
   readonly sections?: Readonly<Record<string, string>> | undefined;
   readonly order?: readonly string[] | undefined;
   readonly links?: Readonly<Record<string, readonly LlmsLink[]>> | undefined;
+  readonly full?: boolean | undefined;
 }
 
 export interface PrerenderedPage {

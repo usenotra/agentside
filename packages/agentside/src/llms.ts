@@ -1,7 +1,7 @@
 import { toMarkdownPath } from "./text.js";
 import type { LlmsOptions, PrerenderedPage } from "./types.js";
 
-function base(siteUrl: string | undefined) {
+export function base(siteUrl: string | undefined) {
   return (siteUrl ?? "").replace(/\/+$/, "");
 }
 
@@ -46,6 +46,7 @@ export function llmsTxt(pages: readonly PrerenderedPage[], options: LlmsOptions)
   return [
     `# ${options.title}`,
     ...(options.description ? ["", `> ${options.description}`] : []),
+    ...(options.full ? ["", `Every page in one file: [llms-full.txt](${siteUrl}/llms-full.txt)`] : []),
     ...ordered.flatMap(([title, lines]) => ["", `## ${title}`, "", ...lines]),
     "",
   ].join("\n");
