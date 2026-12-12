@@ -264,7 +264,7 @@ See the [Next.js guide](/frameworks/nextjs).
 | `fetchHtml(context)` returning a `Response` | `html(context)` returning an HTML string, or `url` to fetch another page |
 | `contentSelector` | `selector` |
 | `excludeSelectors` | `excludeSelectors` |
-| Forwards `Cookie`, `Authorization` and `Accept-Language` from the request | No equivalent. `headers` are fixed per source and twins are cached per path, so fetched pages should be public. For personalized pages, use `html` and set `cache: false` on the surrounding `agentside()` config. |
+| Forwards `Cookie`, `Authorization` and `Accept-Language` from the request | No equivalent. `headers` are fixed per source and twins are cached per path, so fetched pages should be public. For personalized pages, use `html` and set `cache: false` and `cacheControl: "private, no-store"` on the surrounding `agentside()` config. |
 | A 401, 403, 404 or 410 page means no markdown | A 404 or 410 means no twin. A 401 or 403 is a `RemoteFailed` error, so a negotiated request still gets the HTML page and a `.md` request gets a 503. |
 | A `noindex` page means no markdown | Not checked at request time. Leave `noindex` pages out of `routes`. |
 
