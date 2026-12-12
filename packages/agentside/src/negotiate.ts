@@ -2,7 +2,7 @@ import type { Format } from "./types.js";
 
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 const MARKDOWN_TYPES = new Set(["text/markdown", "text/x-markdown"]);
-const MARKDOWN_ACCEPTED = /text\/(?:x-)?markdown(?!\s*;[^,]*\bq\s*=\s*0(?:\.0*)?\s*(?:[,;]|$))/i;
+export const MARKDOWN_ACCEPTED = /text\/(?:x-)?markdown(?!\s*;[^,]*\bq\s*=\s*0(?:\.0*)?\s*(?:[,;]|$))/i;
 
 export function negotiateFormat(
   accept: string | null | undefined,

@@ -205,7 +205,7 @@ Every page in one file: [llms-full.txt](https://acme.dev/llms-full.txt)
 
 ## Negotiating at the CDN
 
-Static pages never reach a function, so `handle` can't negotiate them. The routing layer has to send `Accept: text/markdown` and known AI agents to the `.md` file instead. On Vercel there are two ways to add those rules, depending on what your build writes.
+Static pages never reach a function, so `handle` can't negotiate them. The routing layer has to send `Accept: text/markdown` and known AI agents to the `.md` file instead. On Vercel there are two ways to add those rules, depending on what your build writes. On Netlify an edge function does it.
 
 ### Plain static output with vercel.json
 
@@ -244,6 +244,30 @@ await applyVercelBuildOutput({ paths: pages.map((page) => page.path) });
 ```
 
 `outputDir` defaults to `.vercel/output` and `paths` works like the argument to `vercelRoutes`. Next.js is different: its proxy or middleware already runs in front of static pages, so mount `handle` there. See the [Next.js guide](/frameworks/nextjs).
+
+### Netlify
+
+Netlify's redirects can't match on request headers, so `writeNetlifyEdgeFunction` writes an edge function instead. Run it after `prerenderHtml`:
+
+```ts scripts/agentside.ts
+import { prerenderHtml, writeNetlifyEdgeFunction } from "@usenotra/agentside/build";
+
+const pages = await prerenderHtml({ dir: "dist", siteUrl: "https://acme.dev" });
+
+await writeNetlifyEdgeFunction({ paths: pages.map((page) => page.path), siteUrl: "https://acme.dev" });
+```
+
+It writes `.netlify/v1/edge-functions/agentside.js`, the folder Netlify's [Frameworks API](https://docs.netlify.com/build/frameworks/frameworks-api/) reads edge functions from, so your `netlify.toml`, `_redirects` and `_headers` stay as they are and nothing needs to be committed. The function carries its own route config in a `config` export and has no imports, so there is nothing to install at the edge. Run the script as part of the Netlify build, for example `"build": "astro build && bun scripts/agentside.ts"`.
+
+The function makes the same decisions as `vercelRoutes`, with the same `agents`, `siteUrl` and `llms` options:
+
+- `Accept` containing `text/markdown` or `text/x-markdown` without `q=0`, or a known AI agent user agent, gets the page's `.md` file on the page URL, with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent`, `X-Agentside-Variant: control` and a `rel="canonical"` link to the page,
+- direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`,
+- HTML pages get `Link: </pricing.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent`.
+
+Without `paths` it covers `/`, every path without a file extension and every `.md` file. With `paths` it only runs on those pages and `.md` files. When a page has no `.md` file, an agent gets the HTML page with `Vary: Accept, User-Agent` and no `Link`, the same fallback `handle` uses. Headers from `_headers` stay on the response, and the function adds to `Vary` and `Link` instead of replacing them. The one exception is markdown served on a page URL, whose `Link` is only the canonical link.
+
+The function only runs for `GET` and `HEAD`, and its config sets `onError: "bypass"`, so if it ever fails Netlify serves the static file as if it weren't there. To keep the function in your repository instead, pass `dir: "netlify/edge-functions"` and commit the file, but then regenerate it when you upgrade Agentside so its agent list stays current.
 
 ### Mixing static pages and handle
 

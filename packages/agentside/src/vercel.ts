@@ -51,15 +51,18 @@ function caseInsensitive(source: string) {
   return out;
 }
 
-export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
+export function cdnAgentPattern(agents: AgentsOptions | false | undefined) {
   // Google-Extended and Applebot-Extended are robots.txt tokens, never sent as user agents.
-  const agentPattern =
-    options.agents === false
-      ? null
-      : createAgentDetector({
-          ...options.agents,
-          exclude: [...(options.agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
-        }).pattern;
+  return agents === false
+    ? null
+    : createAgentDetector({
+        ...agents,
+        exclude: [...(agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
+      }).pattern;
+}
+
+export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
+  const agentPattern = cdnAgentPattern(options.agents);
   const conditions = [
     {
       has: [{ type: "header", key: "accept", value: `.*${MARKDOWN_TYPE}.*` }],

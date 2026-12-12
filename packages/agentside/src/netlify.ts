@@ -1,0 +1,146 @@
+import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+
+import { Effect } from "effect";
+
+import { FileFailed } from "./errors.js";
+import { MARKDOWN_ACCEPTED } from "./negotiate.js";
+import { cdnAgentPattern, type VercelRoutesOptions } from "./vercel.js";
+
+export type NetlifyEdgeFunctionOptions = VercelRoutesOptions;
+
+export interface WriteNetlifyEdgeFunctionOptions extends NetlifyEdgeFunctionOptions {
+  readonly dir?: string;
+  readonly name?: string;
+  readonly paths?: readonly string[];
+}
+
+interface EdgeSettings {
+  readonly accept: string;
+  readonly agents: string | null;
+  readonly pages: readonly string[] | null;
+  readonly origin: string;
+  readonly llms: boolean;
+}
+
+interface EdgeContext {
+  readonly next: () => Promise<Response>;
+}
+
+function createHandler(settings: EdgeSettings) {
+  const accept = new RegExp(settings.accept, "i");
+  const agents = settings.agents === null ? null : new RegExp(settings.agents, "i");
+  const pages = settings.pages === null ? null : new Set(settings.pages);
+  const describedby = settings.llms ? ['</llms.txt>; rel="describedby"; type="text/plain"'] : [];
+  const links = (value: string) => [value, ...describedby].join(", ");
+  const canonical = (page: string) => links(`<${settings.origin}${page}>; rel="canonical"`);
+  const twinOf = (page: string) => (page === "/" ? "/index.md" : `${page}.md`);
+  const pageOf = (pathname: string) => {
+    if (pathname === "/") return "/";
+    const page = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+    if (page === "" || page.endsWith("/")) return null;
+    if (pages) return pages.has(page) ? page : null;
+    return page.includes(".") ? null : page;
+  };
+  const withHeaders = (response: Response, set: Record<string, string>, drop: readonly string[] = []) => {
+    const headers = new Headers(response.headers);
+    for (const name of drop) headers.delete(name);
+    for (const [name, value] of Object.entries(set)) {
+      const existing = headers.get(name);
+      if (name === "Vary" && existing) {
+        const tokens = existing.toLowerCase().split(",").map((token) => token.trim());
+        const missing = value.split(", ").filter((token) => !tokens.includes(token.toLowerCase()));
+        if (missing.length > 0) headers.set(name, `${existing}, ${missing.join(", ")}`);
+      } else {
+        headers.set(name, existing && name === "Link" ? `${existing}, ${value}` : value);
+      }
+    }
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+  const markdownHeaders = (page: string) => ({
+    "Content-Type": "text/markdown; charset=utf-8",
+    Vary: "Accept, User-Agent",
+    "X-Agentside-Variant": "control",
+    Link: canonical(page),
+  });
+
+  return async function agentside(request: Request, context: EdgeContext) {
+    if (request.method !== "GET" && request.method !== "HEAD") return undefined;
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (pathname.endsWith(".md") && pathname.length > 4) {
+      const response = await context.next();
+      if (!response.ok) return response;
+      const page = pathname === "/index.md" ? "/" : pathname.slice(0, -3);
+      return withHeaders(response, { ...markdownHeaders(page), "X-Robots-Tag": "noindex" });
+    }
+
+    const page = pageOf(pathname);
+    if (page === null) return undefined;
+
+    const wantsMarkdown =
+      accept.test(request.headers.get("accept") ?? "") || (agents !== null && agents.test(request.headers.get("user-agent") ?? ""));
+
+    if (wantsMarkdown) {
+      const twin = new URL(twinOf(page), url);
+      const response = await fetch(twin, { method: request.method, headers: { Accept: "text/markdown" }, redirect: "manual" });
+      if (response.ok) {
+        return withHeaders(response, markdownHeaders(page), ["Link", "X-Robots-Tag"]);
+      }
+      await response.body?.cancel();
+      return withHeaders(await context.next(), { Vary: "Accept, User-Agent" });
+    }
+
+    return withHeaders(await context.next(), {
+      Link: links(`<${twinOf(page)}>; rel="alternate"; type="text/markdown"`),
+      Vary: "Accept, User-Agent",
+    });
+  };
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyEdgeFunctionOptions = {}) {
+  const pages = paths ? [...new Set(paths.map((path) => (path === "/" ? "/" : path.replace(/\/+$/, ""))))] : null;
+  const settings: EdgeSettings = {
+    accept: MARKDOWN_ACCEPTED.source,
+    agents: cdnAgentPattern(options.agents),
+    pages,
+    origin: (options.siteUrl ?? "").replace(/\/+$/, ""),
+    llms: options.llms ?? false,
+  };
+  const nested = pages?.filter((page) => page !== "/").map((page) => escapeRegex(page.slice(1)));
+  const pattern = [
+    "^/.+\\.md$",
+    ...(!pages || pages.includes("/") ? ["^/$"] : []),
+    ...(!nested ? ["^/[^.]+$"] : nested.length > 0 ? [`^/(${nested.join("|")})/?$`] : []),
+  ];
+  const config = { pattern, method: ["GET", "HEAD"], onError: "bypass" };
+  return [
+    `const createHandler = ${createHandler.toString()};`,
+    `export default createHandler(${JSON.stringify(settings)});`,
+    `export const config = ${JSON.stringify(config)};`,
+    "",
+  ].join("\n");
+}
+
+export const writeNetlifyEdgeFunction = Effect.fn("Agentside.writeNetlifyEdgeFunction")(function* (
+  options: WriteNetlifyEdgeFunctionOptions = {}
+) {
+  const dir = options.dir ?? ".netlify/v1/edge-functions";
+  const file = join(dir, `${options.name ?? "agentside"}.js`);
+  const source = netlifyEdgeFunction(options.paths, options);
+  yield* Effect.tryPromise({
+    try: async () => {
+      await mkdir(dir, { recursive: true });
+      await writeFile(file, source);
+    },
+    catch: (cause) => new FileFailed({ path: file, operation: "write", cause }),
+  });
+  return file;
+});
