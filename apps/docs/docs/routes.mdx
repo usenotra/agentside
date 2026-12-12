@@ -1,6 +1,6 @@
 ---
 title: Routes and sources
-description: Map page paths to literal, local, remote and parameterized markdown sources.
+description: Map page paths to literal, local, remote, HTML and parameterized markdown sources.
 sidebar:
   order: 3
 ---
@@ -67,6 +67,42 @@ Return `null` or `undefined` when a page has no twin. Agentside treats that as `
 | Slower than `timeoutMs` | `SourceTimeout`. |
 
 See [Error handling](/error-handling) for retries and timeouts.
+
+## HTML pages
+
+`fromHtml(options)` builds the twin from a page's own HTML, for sites with no markdown to serve. It fetches the page, converts it with the same rules as [`prerenderHtml`](/static-sites), and caches the result like any other twin.
+
+```ts
+import { agentside, fromHtml } from "@usenotra/agentside";
+
+const siteUrl = "https://acme.dev";
+
+const twins = agentside({
+  routes: {
+    "/docs/[...path]": fromHtml({ siteUrl }),
+    "/pricing": fromHtml({ siteUrl, selector: "main.content" }),
+  },
+});
+```
+
+By default the page is fetched from `siteUrl` at the requested path, so `/docs/setup.md` converts `https://acme.dev/docs/setup`. The request goes back through `handle`, which recognises it and passes it to your app, so it always gets HTML and never its own twin. Responses are handled like `remote()`'s: a 404 or 410 means no twin, transient errors are retried and anything that isn't HTML is a `RemoteFailed`.
+
+| Option | Description |
+| --- | --- |
+| `siteUrl` | The origin to fetch pages from. Links in the twin resolve against the page at this origin. |
+| `selector` | The element to convert, which defaults to `<main>`, then `<article>`, then `<body>`. |
+| `url` | Another page to fetch, as a string or a function of the render context. Relative URLs resolve against `siteUrl`. |
+| `origins` | More origins `url` and redirects may point at, such as an internal hostname. |
+| `headers` | Extra request headers, such as a token that lets the request past bot protection. |
+| `html` | A function of the render context that returns the HTML itself, for apps that can render a page in-process. Nothing is fetched and `siteUrl` is optional. |
+
+Pages are only fetched from `siteUrl` and `origins`, and `agentside()` throws when a `fromHtml()` source that fetches has neither. A request's URL comes from its `Host` header, which any client can set, so following it would let anyone point the fetch at another host. Redirects are followed by hand and each one is checked the same way. Without `siteUrl`, the request's origin is used, but only when it is listed in `origins`, which suits a site served on a few known domains.
+
+For an app that can render HTML without a network round trip, pass `html`:
+
+```ts
+"/blog/[slug]": fromHtml({ html: ({ params }) => renderPostHtml(params.slug), siteUrl }),
+```
 
 ## Parameters
 

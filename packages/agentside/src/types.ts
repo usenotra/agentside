@@ -42,7 +42,20 @@ export interface RemoteSource {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-export type Source = string | LocalSource | RemoteSource;
+export interface HtmlSource extends HtmlToMarkdownOptions {
+  readonly _tag: "html";
+  /** The page to fetch, absolute or relative to `siteUrl`. Defaults to the requested page's path. */
+  readonly url?: string | ((context: RenderContext) => string);
+  /** Renders the page's HTML in-process instead of fetching it. */
+  readonly html?: (context: RenderContext) => Awaitable<string | null | undefined>;
+  readonly headers?: Readonly<Record<string, string>>;
+  /** Origins besides `siteUrl`'s that pages may be fetched from. */
+  readonly origins?: readonly string[];
+  /** Set by `fromHtml()` to `htmlToMarkdown`, so apps without HTML sources don't bundle the converter. */
+  readonly convert: (html: string, options: HtmlToMarkdownOptions) => string;
+}
+
+export type Source = string | LocalSource | RemoteSource | HtmlSource;
 
 export interface AgentMatcher {
   readonly agents?: readonly string[];

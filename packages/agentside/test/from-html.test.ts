@@ -1,0 +1,199 @@
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+
+import { agentside, fromHtml, type Agentside, type AgentsideConfig } from "../src/index.js";
+
+const GPTBOT = "compatible; GPTBot/1.4";
+
+const PAGE = `<!doctype html><html><head><title>Guide</title></head><body>
+<nav><a href="/">Home</a></nav>
+<main><aside class="promo"><p>Sale banner</p></aside>
+<article class="body"><h1>Guide</h1><p>Read the <a href="other">other page</a>.</p></article></main>
+</body></html>`;
+
+// A site whose own server runs `handle`, the way an app with `fromHtml()` routes does, so twins are converted from
+// HTML that is fetched back through the same handler. `hits` counts the app's HTML renders per path, and `seen`
+// records the headers each one was asked with.
+let instance: Agentside | null = null;
+let hits: Record<string, number> = {};
+let seen: Headers[] = [];
+const html = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+function page(pathname: string): Response | Promise<Response> {
+  if (pathname === "/docs/guide") return html(PAGE);
+  if (pathname === "/docs/slow") return Bun.sleep(30).then(() => html("<h1>Slow</h1>"));
+  if (pathname === "/docs/flaky") return hits[pathname] === 1 ? html("busy", 503) : html("<h1>Recovered</h1>");
+  if (pathname === "/docs/down") return html("down", 500);
+  if (pathname === "/docs/plain") return new Response("# Already markdown", { headers: { "Content-Type": "text/markdown" } });
+  if (pathname === "/docs/old") return new Response(null, { status: 301, headers: { Location: "/docs/guide" } });
+  if (pathname === "/docs/away") return new Response(null, { status: 302, headers: { Location: elsewhere("/docs/guide") } });
+  return html("<h1>No such page</h1>", 404);
+}
+
+const site = Bun.serve({
+  port: 0,
+  async fetch(request) {
+    const { pathname } = new URL(request.url);
+    const next = async () => {
+      hits[pathname] = (hits[pathname] ?? 0) + 1;
+      seen.push(request.headers);
+      return page(pathname);
+    };
+    return instance ? instance.handle(request, next) : next();
+  },
+});
+
+// Another origin, which no test trusts: it must never be fetched.
+let elsewhereHits = 0;
+const other = Bun.serve({
+  port: 0,
+  fetch() {
+    elsewhereHits++;
+    return html("<h1>Elsewhere</h1>");
+  },
+});
+const elsewhere = (path: string) => `http://localhost:${other.port}${path}`;
+
+afterAll(() => {
+  site.stop(true);
+  other.stop(true);
+});
+
+const origin = `http://localhost:${site.port}`;
+
+beforeEach(() => {
+  instance = null;
+  hits = {};
+  seen = [];
+  elsewhereHits = 0;
+});
+
+/** Starts the site with these routes and requests `path` from it over HTTP. */
+async function get(config: Partial<AgentsideConfig>, path: string, headers: Record<string, string> = {}) {
+  instance = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) }, retries: 0, ...config });
+  const response = await fetch(`${origin}${path}`, { headers });
+  return { response, body: await response.text() };
+}
+
+describe("fromHtml()", () => {
+  test("converts the page's own HTML, fetched through handle as plain HTML", async () => {
+    const { response, body } = await get({}, "/docs/guide.md");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toStartWith("text/markdown");
+    expect(body).toContain("# Guide");
+    expect(body).toContain(`[other page](${origin}/docs/other)`);
+    expect(body).not.toContain("Home");
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.get("accept")).toBe("text/html");
+    expect(seen[0]?.get("user-agent")).toBe("agentside");
+  });
+
+  test("an agent on the page URL gets the twin, rendered once and then cached", async () => {
+    const { body } = await get({}, "/docs/guide", { "user-agent": GPTBOT });
+    expect(body).toContain("# Guide");
+    const again = await fetch(`${origin}/docs/guide`, { headers: { accept: "text/markdown" } });
+    expect(await again.text()).toContain("# Guide");
+    expect(hits["/docs/guide"]).toBe(1);
+  });
+
+  test("selector picks the content", async () => {
+    const routes = { "/docs/[...path]": fromHtml({ siteUrl: origin, selector: "article.body" }) };
+    const { body } = await get({ routes }, "/docs/guide.md");
+    expect(body).toContain("# Guide");
+    expect(body).not.toContain("Sale banner");
+    expect((await get({}, "/docs/guide.md")).body).toContain("Sale banner");
+  });
+
+  test("a page that 404s has no twin, and an agent gets the HTML", async () => {
+    expect((await get({}, "/docs/missing.md")).response.status).toBe(404);
+    const { response, body } = await get({}, "/docs/missing", { "user-agent": GPTBOT });
+    expect(response.status).toBe(404);
+    expect(body).toBe("<h1>No such page</h1>");
+  });
+
+  test("a 5xx is retried", async () => {
+    const { body } = await get({ retries: 2 }, "/docs/flaky.md");
+    expect(body).toBe("# Recovered\n");
+    expect(hits["/docs/flaky"]).toBe(2);
+  });
+
+  test("a page that keeps failing gets a 503 and is reported", async () => {
+    const errors: unknown[] = [];
+    const { response } = await get({ onError: (error) => errors.push(error) }, "/docs/down.md");
+    expect(response.status).toBe(503);
+    expect(errors[0]).toMatchObject({ _tag: "RemoteFailed", status: 500 });
+  });
+
+  test("a response that is not HTML is not converted", async () => {
+    const { response } = await get({}, "/docs/plain.md");
+    expect(response.status).toBe(503);
+  });
+
+  test("the fetch is never negotiated into markdown, whatever the handler's agents and headers", async () => {
+    const routes = { "/docs/[...path]": fromHtml({ siteUrl: origin, headers: { accept: "text/markdown", "user-agent": GPTBOT } }) };
+    const { body } = await get({ routes, agents: { include: ["agentside"] } }, "/docs/guide.md");
+    expect(body).toContain("# Guide");
+    expect(hits["/docs/guide"]).toBe(1);
+  });
+
+  test("follows redirects on a trusted origin", async () => {
+    expect((await get({}, "/docs/old.md")).body).toContain("# Guide");
+  });
+
+  test("concurrent requests for one page fetch it once", async () => {
+    instance = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) } });
+    const bodies = await Promise.all(Array.from({ length: 10 }, () => fetch(`${origin}/docs/slow.md`).then((r) => r.text())));
+    expect(bodies.every((body) => body === "# Slow\n")).toBe(true);
+    expect(hits["/docs/slow"]).toBe(1);
+  });
+
+  test("html renders the page in-process, with no fetch and no siteUrl", async () => {
+    const md = agentside({ routes: { "/p/[slug]": fromHtml({ html: ({ params }) => `<h1>${params.slug}</h1><p>x</p>` }) } });
+    const response = await md.serve(new Request("https://example.com/p/hello.md"));
+    expect(await response.text()).toBe("# hello\n\nx\n");
+  });
+});
+
+describe("fromHtml() origins", () => {
+  test("a fetching source needs a siteUrl or origins", () => {
+    expect(() => agentside({ routes: { "/docs/[...path]": fromHtml() } })).toThrow(/siteUrl/);
+    expect(() => agentside({ routes: { "/a": "# A" }, variants: { "/a": [{ id: "v", agents: ["GPTBot"], source: fromHtml() }] } })).toThrow(
+      /siteUrl/
+    );
+    expect(() => agentside({ routes: { "/a": fromHtml({ siteUrl: "not a url" }) } })).toThrow(/not a URL/);
+  });
+
+  test("siteUrl pins the origin: a request's Host does not move the fetch", async () => {
+    const md = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) } });
+    const response = await md.serve(new Request(`${elsewhere("/docs/guide.md")}`));
+    expect(await response.text()).toContain("# Guide");
+    expect(elsewhereHits).toBe(0);
+    expect(hits["/docs/guide"]).toBe(1);
+  });
+
+  test("without siteUrl, a request from an origin that is not listed is not fetched", async () => {
+    const errors: unknown[] = [];
+    const md = agentside({ routes: { "/docs/[...path]": fromHtml({ origins: [origin] }) }, onError: (error) => errors.push(error) });
+    expect((await md.serve(new Request(elsewhere("/docs/guide.md")))).status).toBe(503);
+    expect(elsewhereHits).toBe(0);
+    expect(errors[0]).toMatchObject({ _tag: "RenderFailed" });
+    expect(await (await md.serve(new Request(`${origin}/docs/guide.md`))).text()).toContain("# Guide");
+  });
+
+  test("a url on an untrusted origin is not fetched", async () => {
+    const routes = { "/x": fromHtml({ siteUrl: origin, url: () => elsewhere("/docs/guide") }) };
+    expect((await get({ routes }, "/x.md")).response.status).toBe(503);
+    expect(elsewhereHits).toBe(0);
+  });
+
+  test("a redirect to an untrusted origin is not followed", async () => {
+    expect((await get({}, "/docs/away.md")).response.status).toBe(503);
+    expect(elsewhereHits).toBe(0);
+  });
+
+  test("a url on a listed origin is fetched, with links resolved against siteUrl", async () => {
+    const routes = { "/x": fromHtml({ siteUrl: "https://example.com", origins: [origin], url: `${origin}/docs/guide` }) };
+    const md = agentside({ routes });
+    const body = await (await md.serve(new Request("https://example.com/x.md"))).text();
+    expect(body).toContain("[other page](https://example.com/docs/other)");
+  });
+});
