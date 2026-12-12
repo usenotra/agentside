@@ -33,10 +33,12 @@ Run it after the framework build, for example `"build": "astro build && bun scri
 | `selector` | `main`, then `article`, then `body` | The element that holds the page content. |
 | `siteUrl` | | Makes relative links and image sources absolute and prefixes the links in `llms.txt`. |
 | `exclude` | `[]` | Path prefixes to skip, such as `/admin`. |
+| `excludeSelectors` | `[]` | Elements to leave out of the markdown, such as `.cookie-banner` or `a.edit-link`. Uses the same selector syntax as `selector`. |
+| `includeNoindex` | `false` | Converts pages whose `<meta name="robots">` says `noindex` or `none`, which are skipped otherwise. |
 | `llms` | | `{ title, description?, sections?, order?, links? }` writes `llms.txt` and `llms-full.txt`. Leave it out to skip both. |
 | `normalize` | `false` | Replaces typographic Unicode such as smart quotes and non-breaking spaces with ASCII, like [runtime twins](/routes#unicode-normalization) do. |
 
-`dist/index.html` becomes `dist/index.md`, `dist/pricing/index.html` and `dist/pricing.html` both become `dist/pricing.md`. `404.html` and `500.html` are skipped.
+`dist/index.html` becomes `dist/index.md`, `dist/pricing/index.html` and `dist/pricing.html` both become `dist/pricing.md`. `404.html` and `500.html` are skipped, and so are pages with `<meta name="robots" content="noindex">` or `content="none"`: they get no twin and stay out of `llms.txt`, since a page you keep out of search usually isn't one you want agents to cite. Pass `includeNoindex: true` if you still want them converted.
 
 If a page fails to convert, the build fails with one error that lists every failing path, so a broken twin never ships silently. The function returns the converted pages as `{ path, title, description, markdown }`, in `llms.order` and then by path.
 
@@ -48,6 +50,8 @@ Only the content element is converted, so the header navigation and footer outsi
 | --- | --- |
 | `data-ai-ignore` | The element and everything in it is left out. |
 | `data-ai-content="..."` | The element is replaced by the markdown in the attribute. Useful for charts, widgets and images. |
+| `data-ai-only`, usually with `hidden` | The element is kept in the markdown, even though `hidden` and `aria-hidden="true"` would drop it, and removed from the `.html` file. See [Agent-only content](#agent-only-content). |
+| Elements matching `excludeSelectors` | Left out, like `data-ai-ignore`, for chrome you can't or don't want to mark up. |
 | `<table>` | A GFM table. |
 | `<dl>` | A list of `**term**: definition` items. |
 | `<dl>` rows wrapped in a `<div>` | The same `**term**: definition` items. |
@@ -114,7 +118,25 @@ Revenue grew 40% in 2025, from $1.2M to $1.7M.
 How invoices, taxes and refunds work.
 ```
 
-To convert a single document, for example in a test or a custom pipeline, call `htmlToMarkdown(html, { selector, siteUrl })`. It applies the same rules and returns the markdown string.
+### Agent-only content
+
+Some content only helps agents: a summary of an interactive demo, which API to call instead of clicking through the UI, or context a human gets from the design. Mark it with `data-ai-only`, and add `hidden` so browsers don't show it before the build runs, for example on the dev server.
+
+```html
+<main>
+  <h1>Invoices</h1>
+  <div hidden data-ai-only>
+    <p>To create an invoice programmatically, call <code>POST /v1/invoices</code>. See /docs/api.</p>
+  </div>
+  <div class="invoice-builder"><canvas></canvas></div>
+</main>
+```
+
+The twin includes the paragraph. `prerenderHtml` then rewrites the `.html` file without the marked elements, so they never ship to browsers. Everything else in the file keeps its exact bytes, and files without `data-ai-only` aren't written at all. With a separate `outDir`, the rewritten file goes there and `dir` is left as it was.
+
+The rewrite happens in place when `outDir` is `dir`, so run `prerenderHtml` once on fresh build output. A second run would read HTML that no longer has the agent-only content, and the twins would lose it too.
+
+To convert a single document, for example in a test or a custom pipeline, call `htmlToMarkdown(html, { selector, siteUrl, excludeSelectors })`. It applies the same rules and returns the markdown string.
 
 ## llms.txt and llms-full.txt
 

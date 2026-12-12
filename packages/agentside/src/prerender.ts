@@ -5,7 +5,7 @@ import { Effect, Result } from "effect";
 
 import { make } from "./core.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
-import { htmlToMarkdown, readMeta } from "./html.js";
+import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
 import { llmsFullTxt, llmsTxt } from "./llms.js";
 import { normalizeUnicode, toMarkdownPath } from "./text.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
@@ -95,6 +95,10 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
   const convert = Effect.fn("Agentside.convertPage")(function* (file: string) {
     const path = pagePath(file);
     const html = yield* readText(join(options.dir, file));
+    // Agent-only elements go into the markdown, then out of the HTML browsers get. Pages without any aren't rewritten.
+    const stripped = stripAgentOnly(html);
+    if (stripped !== undefined) yield* writeText(join(outDir, file), stripped);
+    if (!options.includeNoindex && isNoindex(html)) return undefined;
     const converted = yield* Effect.try({
       try: () => htmlToMarkdown(html, options),
       catch: (cause) => new RenderFailed({ path, cause }),
@@ -113,7 +117,7 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
 
   const rank = new Map((options.llms ? (options.llms.order ?? []) : []).map((path, index) => [path, index]));
   const pages = results
-    .flatMap(({ result }) => (Result.isSuccess(result) ? [result.success] : []))
+    .flatMap(({ result }) => (Result.isSuccess(result) && result.success ? [result.success] : []))
     .sort(
       (left, right) =>
         (rank.get(left.path) ?? Infinity) - (rank.get(right.path) ?? Infinity) || left.path.localeCompare(right.path)

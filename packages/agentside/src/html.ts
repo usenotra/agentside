@@ -354,19 +354,23 @@ function blocks(element: Element, context: Context): string[] {
   return out;
 }
 
-function shouldDrop(element: Element) {
+const AGENT_ONLY = "data-ai-only";
+
+function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
   if (DROP.has(element.tag)) return true;
-  if (Object.hasOwn(element.attrs, "data-ai-ignore") || Object.hasOwn(element.attrs, "hidden")) return true;
-  if (element.attrs["aria-hidden"] === "true") return true;
+  if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
+  // Agent-only content is usually `hidden` from browsers, which is exactly why it has to stay in the markdown.
+  const hidden = Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true";
+  if (hidden && !Object.hasOwn(element.attrs, AGENT_ONLY)) return true;
   return element.tag === "img" && !(element.attrs["alt"] ?? "").trim();
 }
 
-function prepare(element: Element) {
-  element.children = element.children.filter((child) => child.type !== "element" || !shouldDrop(child));
+function prepare(element: Element, excluded: (element: Element) => boolean) {
+  element.children = element.children.filter((child) => child.type !== "element" || !shouldDrop(child, excluded));
   for (const child of element.children) {
     if (child.type !== "element") continue;
     const content = child.attrs["data-ai-content"];
-    if (content === undefined) prepare(child);
+    if (content === undefined) prepare(child, excluded);
     else child.children = [{ type: "raw", markdown: content, parent: child }];
   }
 }
@@ -415,8 +419,12 @@ function splitSelectorList(selector: string) {
   return [...parts, current];
 }
 
+function selectorList(selector: string) {
+  return splitSelectorList(selector).map(matcher);
+}
+
 function select(document: Element, selector: string | undefined) {
-  const alternatives = splitSelectorList(selector?.trim() ? selector : "main, article, body").map(matcher);
+  const alternatives = selectorList(selector?.trim() ? selector : "main, article, body");
   for (const matches of alternatives) {
     const found = find(document, matches);
     if (found) return found;
@@ -427,8 +435,9 @@ function select(document: Element, selector: string | undefined) {
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}): string {
   const document = parse(html);
   const root = select(document, options.selector) ?? document;
+  const excludes = (options.excludeSelectors ?? []).flatMap(selectorList);
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
-  prepare(root);
+  prepare(root, (element) => excludes.some((matches) => matches(element)));
   let markdown = blocks(root, { siteUrl: options.siteUrl })
     .join("\n\n")
     .replace(/\)\[(?=[^\]]*\]\()/g, ") [")
@@ -449,4 +458,25 @@ export function readMeta(html: string) {
   const title = heading ?? find(document, (node) => node.tag === "title");
   const description = find(document, (node) => node.tag === "meta" && node.attrs["name"] === "description");
   return { title: title ? plain(title) : "", description: description?.attrs["content"]?.trim() ?? "" };
+}
+
+export function isNoindex(html: string) {
+  const robots = find(parse(html), (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
+  const directives = (robots?.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
+  return directives.includes("noindex") || directives.includes("none");
+}
+
+/** The HTML without its `data-ai-only` elements, byte for byte otherwise, or `undefined` when it has none. */
+export function stripAgentOnly(html: string): string | undefined {
+  const marked = findAll(parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY));
+  if (marked.length === 0) return undefined;
+  let out = "";
+  let position = 0;
+  // findAll walks in document order, so an element nested in one already removed starts before `position`.
+  for (const node of marked) {
+    if (node.start < position) continue;
+    out += html.slice(position, node.start);
+    position = node.end;
+  }
+  return out + html.slice(position);
 }

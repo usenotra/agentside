@@ -15,6 +15,22 @@ test("converts only <main>, dropping nav, hidden and ignored elements inside it"
   );
 });
 
+test("data-ai-only keeps hidden agent-only content in the markdown, inside <main>", () => {
+  const html = `<main><h1>Title</h1>
+    <div hidden data-ai-only><p>Only agents read this.</p></div>
+    <p>Visible <span aria-hidden="true" data-ai-only>(for agents)</span></p>
+    <div hidden>still hidden</div><div hidden data-ai-only data-ai-ignore>ignore wins</div>
+  </main>`;
+  expect(htmlToMarkdown(html)).toBe("# Title\n\nOnly agents read this.\n\nVisible (for agents)\n");
+});
+
+test("excludeSelectors drops site chrome inside <main>, with the selector syntax and its error", () => {
+  const html = `<main><h1>Title</h1><div class="cookie-banner notice">We use cookies</div><p>Kept</p>
+    <p><a id="edit" href="/edit">Edit this page</a></p><aside data-kind="ad">Buy now</aside><aside data-kind="tip">Tip</aside></main>`;
+  expect(htmlToMarkdown(html, { excludeSelectors: [".cookie-banner", "a#edit, aside[data-kind=ad]"] })).toBe("# Title\n\nKept\n\nTip\n");
+  expect(() => htmlToMarkdown(html, { excludeSelectors: ["main .cookie-banner"] })).toThrow(/unsupported selector/);
+});
+
 test("data-ai-content works on inline elements too", () => {
   expect(htmlToMarkdown(`<main><p>Price: <span data-ai-content="**$29** a month">widget</span> today</p></main>`)).toBe(
     "Price: **$29** a month today\n"

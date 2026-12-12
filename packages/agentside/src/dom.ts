@@ -4,6 +4,9 @@ export interface Element {
   readonly attrs: Record<string, string>;
   children: Node[];
   parent: Element | null;
+  /** Source offsets: from the `<` of the start tag to just past the end tag, or to where the parser closed it. */
+  readonly start: number;
+  end: number;
 }
 
 export interface Text {
@@ -69,12 +72,12 @@ export function decodeEntities(value: string, attribute = false): string {
 
 const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
-function element(tag: string, attrs: Record<string, string>, parent: Element | null): Element {
-  return { type: "element", tag, attrs, children: [], parent };
+function element(tag: string, attrs: Record<string, string>, parent: Element | null, start: number): Element {
+  return { type: "element", tag, attrs, children: [], parent, start, end: start };
 }
 
 export function parse(html: string): Element {
-  const root = element("#root", {}, null);
+  const root = element("#root", {}, null, 0);
   const stack: Element[] = [root];
   const current = () => stack[stack.length - 1] ?? root;
   const append = (node: Node) => {
@@ -94,13 +97,17 @@ export function parse(html: string): Element {
     for (let index = stack.length - 1; index > 0; index--) if (stack[index]?.tag === tag) return index;
     return -1;
   };
-  const closeTo = (index: number) => {
+  const closeTo = (index: number, at: number) => {
+    for (let depth = Math.max(1, index); depth < stack.length; depth++) {
+      const node = stack[depth];
+      if (node) node.end = at;
+    }
     stack.length = Math.max(1, index);
   };
-  const open = (tag: string) => {
+  const open = (tag: string, at: number) => {
     if (CLOSES_P.has(tag)) {
       const index = lastIndex("p");
-      if (index > 0 && !stack.slice(index).some((node) => node.tag === "button" || node.tag === "table")) closeTo(index);
+      if (index > 0 && !stack.slice(index).some((node) => node.tag === "button" || node.tag === "table")) closeTo(index, at);
     }
     const implied = IMPLIED_END.get(tag);
     if (implied) {
@@ -108,7 +115,7 @@ export function parse(html: string): Element {
         const node = stack[index];
         if (!node || implied.scope.includes(node.tag)) break;
         if (implied.closes.includes(node.tag)) {
-          closeTo(index);
+          closeTo(index, at);
           break;
         }
       }
@@ -143,7 +150,11 @@ export function parse(html: string): Element {
       }
       const tag = html.slice(start + 2, end).trim().toLowerCase();
       const index = lastIndex(tag);
-      if (index > 0) closeTo(index);
+      if (index > 0) {
+        // Elements left open inside end where this end tag starts; the element it names ends after it.
+        closeTo(index + 1, start);
+        closeTo(index, end + 1);
+      }
       position = end + 1;
       continue;
     }
@@ -174,9 +185,10 @@ export function parse(html: string): Element {
       if (name && !(name in attrs)) attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "", true);
     }
 
-    open(tag);
-    const node = element(tag, attrs, null);
+    open(tag, start);
+    const node = element(tag, attrs, null, start);
     append(node);
+    node.end = position;
     if (VOID.has(tag) || body.endsWith("/")) continue;
     if (RAW_TEXT.has(tag)) {
       const closing = new RegExp(`</${tag}(?=[\\s/>]|$)`, "gi");
@@ -186,10 +198,13 @@ export function parse(html: string): Element {
       if (content) node.children.push({ type: "text", text: tag === "title" || tag === "textarea" ? decodeEntities(content) : content, parent: node });
       const after = close === -1 ? -1 : html.indexOf(">", close);
       position = after === -1 ? html.length : after + 1;
+      node.end = position;
       continue;
     }
     stack.push(node);
   }
+  closeTo(1, html.length);
+  root.end = html.length;
   return root;
 }
 

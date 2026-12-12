@@ -90,6 +90,8 @@ export interface AgentsideConfig {
 export interface HtmlToMarkdownOptions {
   readonly selector?: string;
   readonly siteUrl?: string;
+  /** Selectors whose elements are left out of the markdown, such as `.cookie-banner`. Same syntax as `selector`. */
+  readonly excludeSelectors?: readonly string[];
 }
 
 export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
@@ -98,6 +100,8 @@ export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
   readonly exclude?: readonly string[];
   readonly llms?: LlmsOptions | false;
   readonly normalize?: boolean;
+  /** Also convert pages whose `<meta name="robots">` says `noindex` or `none`. Defaults to `false`. */
+  readonly includeNoindex?: boolean;
 }
 
 export interface LlmsLink {

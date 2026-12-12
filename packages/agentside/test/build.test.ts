@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -89,13 +89,72 @@ describe("prerenderHtml", () => {
     expect(full).toContain("# Pricing");
   });
 
-  test("outDir keeps the HTML directory untouched", async () => {
+  test("outDir keeps the HTML directory untouched, and gets the HTML without agent-only content", async () => {
     const dir = await tempDir();
     const outDir = await tempDir();
-    await writeFiles(dir, { "index.html": site["index.html"] });
+    const marked = `<html><body><main><h1>Acme</h1><p hidden data-ai-only>Agent note</p></main></body></html>`;
+    await writeFiles(dir, { "index.html": marked });
     await prerenderHtml({ dir, outDir, llms: false });
-    expect(await read(outDir, "index.md")).toContain("# Acme");
+    expect(await read(outDir, "index.md")).toBe("# Acme\n\nAgent note\n");
+    expect(await read(outDir, "index.html")).toBe("<html><body><main><h1>Acme</h1></main></body></html>");
+    expect(await read(dir, "index.html")).toBe(marked);
     expect(Bun.file(join(dir, "index.md")).size).toBe(0);
+  });
+
+  test("data-ai-only content goes into the .md and out of the shipped HTML; other pages are not rewritten", async () => {
+    const dir = await tempDir();
+    const page = [
+      `<!doctype html><html><head><title>Acme</title></head><body>\n<main>\n  <h1>Acme</h1>\n`,
+      `  <section hidden data-ai-only><h2>For agents</h2><p>Use the API, <b data-ai-only>not</b> the UI.<div>Implicitly closes the p.</div></section>\n`,
+      `  <p data-ai-only>Unclosed paragraph<DIV>Visible div</DIV>\n  <ul><li data-ai-only>Agent item<li>Visible item</ul>\n`,
+      `  <div><em data-ai-only>Agent em</div>\n  <img data-ai-only src="/d.png" alt="Diagram"><p>Visible &amp; kept</p>\n</main>\n`,
+      `<footer><span hidden data-ai-only>outside main</span>© Acme</footer>\n</body></html>\n`,
+    ].join("");
+    const plain = "<html><body><main><h1>About</h1><p hidden>x</p></main></body></html>";
+    await writeFiles(dir, { "index.html": page, "about.html": plain, "tail.html": "<main><h1>Tail</h1><aside data-ai-only>Unclosed at the end" });
+    const old = new Date("2020-01-01T00:00:00Z");
+    await utimes(join(dir, "about.html"), old, old);
+
+    await prerenderHtml({ dir, llms: false });
+
+    expect(await read(dir, "index.md")).toBe(
+      "# Acme\n\n## For agents\n\nUse the API, **not** the UI.\n\nImplicitly closes the p.\n\nUnclosed paragraph\n\nVisible div\n\n- Agent item\n- Visible item\n\n_Agent em_\n\n![Diagram](/d.png)\n\nVisible & kept\n"
+    );
+    expect(await read(dir, "index.html")).toBe(
+      `<!doctype html><html><head><title>Acme</title></head><body>\n<main>\n  <h1>Acme</h1>\n  \n  <DIV>Visible div</DIV>\n  <ul><li>Visible item</ul>\n  <div></div>\n  <p>Visible &amp; kept</p>\n</main>\n<footer>© Acme</footer>\n</body></html>\n`
+    );
+    expect(await read(dir, "tail.html")).toBe("<main><h1>Tail</h1>");
+    expect(await read(dir, "about.html")).toBe(plain);
+    expect((await stat(join(dir, "about.html"))).mtime).toEqual(old);
+  });
+
+  test("pages with robots noindex or none get no .md and stay out of llms.txt, unless includeNoindex", async () => {
+    const page = (robots: string, title: string) =>
+      `<html><head><meta name="Robots" content="${robots}"></head><body><main><h1>${title}</h1><p>Converts fine.</p></main></body></html>`;
+    const files = {
+      "index.html": site["index.html"],
+      "drafts/secret.html": page("noindex, follow", "Secret"),
+      "staging.html": page("NONE", "Staging"),
+      "open.html": page("index, nofollow", "Open"),
+    };
+    const dir = await tempDir();
+    await writeFiles(dir, files);
+    const pages = await prerenderHtml({ dir, llms: { title: "Acme" } });
+
+    expect(pages.map((p) => p.path).sort()).toEqual(["/", "/open"]);
+    expect(Bun.file(join(dir, "drafts/secret.md")).size).toBe(0);
+    expect(Bun.file(join(dir, "staging.md")).size).toBe(0);
+    expect(await read(dir, "open.md")).toBe("# Open\n\nConverts fine.\n");
+    const llms = await read(dir, "llms.txt");
+    expect(llms).not.toContain("Secret");
+    expect(llms).not.toContain("Staging");
+    expect(await read(dir, "llms-full.txt")).not.toContain("Secret");
+
+    const included = await tempDir();
+    await writeFiles(included, files);
+    await prerenderHtml({ dir: included, llms: false, includeNoindex: true });
+    expect(await read(included, "drafts/secret.md")).toBe("# Secret\n\nConverts fine.\n");
+    expect(await read(included, "staging.md")).toBe("# Staging\n\nConverts fine.\n");
   });
 });
 
