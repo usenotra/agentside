@@ -93,7 +93,7 @@ describe("prerenderHtml", () => {
   test("frontmatter: true starts each .md with title, description and url; llms-full.txt and the result stay bare", async () => {
     const dir = await tempDir();
     await writeFiles(dir, {
-      "pricing/index.html": `<html><head><meta name="description" content="Plans: \u201cfree\u201d and paid"></head><body><main><h1>Pricing: "Pro"</h1><p>Body</p></main></body></html>`,
+      "pricing/index.html": `<html><head><meta name="Description" content="Plans: \u201cfree\u201d and paid"></head><body><main><h1>Pricing: "Pro"</h1><p>Body</p></main></body></html>`,
       "docs/start.html": site["docs/start.html"],
     });
     const pages = await prerenderHtml({ dir, siteUrl: "https://example.com/", frontmatter: true, normalize: true, llms: { title: "Acme", full: false } });

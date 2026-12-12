@@ -459,7 +459,7 @@ export function readMeta(html: string) {
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && find(main, (node) => node.tag === "h1")) ?? find(document, (node) => node.tag === "h1");
   const title = heading ?? find(document, (node) => node.tag === "title");
-  const description = find(document, (node) => node.tag === "meta" && node.attrs["name"] === "description");
+  const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
   return { title: title ? plain(title) : "", description: description?.attrs["content"]?.trim() ?? "" };
 }
 
