@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
-import { make, markdownResponse } from "./core.js";
+import { HTML_FETCH_HEADER, make, markdownResponse } from "./core.js";
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
@@ -11,6 +11,7 @@ import type { Agent, AgentsideConfig, PrerenderedPage, RemoteSource, RenderConte
 
 export { createAgentDetector, detectAgent, KNOWN_AGENTS, type AgentDetector } from "./agents.js";
 export { InvalidConfig, NotFound, PrerenderFailed, RemoteFailed, RenderFailed, SourceTimeout, FileFailed, type ServeError } from "./errors.js";
+export { fromHtml } from "./html-source.js";
 export { negotiateFormat } from "./negotiate.js";
 export { estimateTokens, normalizeUnicode, toMarkdownPath } from "./text.js";
 export type * from "./types.js";
@@ -168,6 +169,9 @@ export function agentside(config: AgentsideConfig) {
 
     async handle(request: Request, next: () => Promise<Response>): Promise<Response> {
       if (!SERVABLE_METHODS.has(request.method)) return next();
+      if (request.headers.has(HTML_FETCH_HEADER)) {
+        return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
+      }
       const { pathname } = new URL(request.url);
       if (isSkipped(pathname)) return next();
 

@@ -18,6 +18,7 @@ agentside({
 | --- | --- | --- |
 | `cache.ttlMs` | `300000` | How long a successful render stays cached, in milliseconds. |
 | `cache.capacity` | `1000` | The maximum number of cached twins. |
+| `cache.queryParams` | every param | Only these query params enter the cache key and reach the source. A name ending in `*` matches every param with that prefix. See [Query strings](#query-strings). |
 | `cache.ignoreParams` | `TRACKING_PARAMS` | Query params left out of the cache key. A name ending in `*` matches every param with that prefix. See [Query strings](#query-strings). |
 | `cache: false` | | Render on every request. |
 
@@ -31,7 +32,7 @@ The `cached` field of each [`ServeEvent`](/variants#exposure-events) tells you w
 
 ## Query strings
 
-Functions and `remote()` sources whose URL is a function get one entry per query string, and read it from `searchParams` on the [`RenderContext`](/routes#local-functions):
+Functions, `remote()` sources whose URL is a function and `fromHtml()` sources with an `html` function get one entry per query string, and read it from `searchParams` on the [`RenderContext`](/routes#local-functions):
 
 ```ts
 agentside({
@@ -46,7 +47,7 @@ The query is normalized before it becomes part of the key:
 - **Params are sorted by name**, so `?a=1&b=2` and `?b=2&a=1` share an entry. Repeated params keep their order, because `?tag=x&tag=y` and `?tag=y&tag=x` can mean different things.
 - **Tracking params are dropped.** Links shared on social media and in ads carry params such as `utm_source` or `fbclid` that never change the page. Keeping them would give every click its own entry and render the same twin again and again. The default list, exported as `TRACKING_PARAMS`, is `utm_*`, `gclid`, `gbraid`, `wbraid`, `dclid`, `fbclid`, `msclkid`, `yclid`, `twclid`, `ttclid`, `li_fat_id`, `mc_cid`, `mc_eid`, `_ga` and `_gl`.
 
-Dropped params are only left out of the key. Your source still sees them on `searchParams` and `request`, but it shares its output with requests that don't carry them. If a source builds its output from a tracking param, or you want to drop more params, set `cache.ignoreParams`. It replaces the default list, so spread `TRACKING_PARAMS` to extend it, or pass `[]` to keep every param in the key.
+`searchParams` holds exactly the params in the key, sorted the same way, so two requests that share an entry also give your source the same `searchParams`. Dropped params are only left on `request.url`. If a source builds its output from a tracking param, or you want to drop more params, set `cache.ignoreParams`. It replaces the default list, so spread `TRACKING_PARAMS` to extend it, or pass `[]` to keep every param in the key.
 
 ```ts
 import { agentside, TRACKING_PARAMS } from "@usenotra/agentside";
@@ -57,7 +58,20 @@ agentside({
 });
 ```
 
-String sources and `remote()` sources with a fixed URL can't depend on the query, so they keep one entry per path and variant whatever the query is.
+### Limiting which params count
+
+Every distinct query that survives normalization is its own entry, so `?x=1`, `?x=2` and so on each run your source once, whether that is a database query or a fetch from your origin. A client sending random params gets no benefit from the cache and can push useful entries out of it once `capacity` is reached. When you know which params a page reads, list them in `cache.queryParams`. Every other param is left out of the key and out of `searchParams`:
+
+```ts
+agentside({
+  routes,
+  cache: { queryParams: ["q", "page", "filter_*"] },
+});
+```
+
+`ignoreParams` still applies on top of it. To leave the query out of the key entirely, pass `queryParams: []`.
+
+String sources, `remote()` sources with a fixed URL and `fromHtml()` sources that fetch the page can't depend on the query, so they keep one entry per path and variant whatever the query is.
 
 The pages listed in `/llms.txt` and `/llms-full.txt` are loaded without a query, so they share their entries with plain `.md` requests.
 

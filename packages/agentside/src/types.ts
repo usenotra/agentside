@@ -43,7 +43,16 @@ export interface RemoteSource {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
-export type Source = string | LocalSource | RemoteSource;
+export interface HtmlSource extends HtmlToMarkdownOptions {
+  readonly _tag: "html";
+  readonly url?: string | ((context: RenderContext) => string);
+  readonly html?: (context: RenderContext) => Awaitable<string | null | undefined>;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly origins?: readonly string[];
+  readonly convert: (html: string, options: HtmlToMarkdownOptions) => string;
+}
+
+export type Source = string | LocalSource | RemoteSource | HtmlSource;
 
 export interface AgentMatcher {
   readonly agents?: readonly string[];
@@ -71,7 +80,14 @@ export interface AgentsideConfig {
   readonly skip?: readonly string[];
   /** Which user agents get markdown on ordinary URLs. `false` turns user agent detection off. */
   readonly agents?: AgentsOptions | false;
-  readonly cache?: { readonly ttlMs?: number; readonly capacity?: number; readonly ignoreParams?: readonly string[] } | false;
+  readonly cache?:
+    | {
+        readonly ttlMs?: number;
+        readonly capacity?: number;
+        readonly queryParams?: readonly string[];
+        readonly ignoreParams?: readonly string[];
+      }
+    | false;
   readonly timeoutMs?: number;
   readonly retries?: number;
   readonly cacheControl?: string;

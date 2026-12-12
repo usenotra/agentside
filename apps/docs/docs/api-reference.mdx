@@ -25,9 +25,9 @@ function agentside(config: AgentsideConfig): {
 | `accept` | `"contains" \| "q-value"` | `"contains"` | `"contains"` serves markdown whenever `Accept` mentions `text/markdown` or `text/x-markdown` without `q=0`, matching CDN rules that can't parse q-values. `"q-value"` weighs q-values strictly. See [Content negotiation](/negotiation#the-accept-header). |
 | `skip` | `string[]` | `[]` | Path prefixes that `handle` never touches, including their `.md` URLs (`/pricing` also covers `/pricing.md`). |
 | `agents` | `AgentsOptions \| false` | built-in list | Which user agents get markdown: `{ defaults?, include?, exclude? }`, or `false` to turn user agent detection off. See [Agent detection](/negotiation#choosing-which-agents-get-markdown). |
-| `cache` | `{ ttlMs?, capacity?, ignoreParams? } \| false` | `{ ttlMs: 300000, capacity: 1000, ignoreParams: TRACKING_PARAMS }` | In-memory cache settings. `ignoreParams` lists query params left out of the cache key, with a trailing `*` for a prefix. See [Caching](/caching#query-strings). |
+| `cache` | `{ ttlMs?, capacity?, queryParams?, ignoreParams? } \| false` | `{ ttlMs: 300000, capacity: 1000, ignoreParams: TRACKING_PARAMS }` | In-memory cache settings. `queryParams` limits the query params in the cache key and in `searchParams` to the listed ones, and `ignoreParams` drops the listed ones. A trailing `*` matches a prefix. See [Caching](/caching#query-strings). |
 | `timeoutMs` | `number` | `5000` | Timeout for each source load, including retries. |
-| `retries` | `number` | `2` | Retries for remote sources on network errors and `408`, `429`, `500`, `502`, `503` and `504` responses. |
+| `retries` | `number` | `2` | Retries for remote and HTML sources on network errors and `408`, `429`, `500`, `502`, `503` and `504` responses. |
 | `cacheControl` | `string` | `"public, max-age=3600"` | `Cache-Control` for markdown responses. |
 | `noindex` | `boolean` | unset | `X-Robots-Tag: noindex` on markdown responses. Unset: `handle` sends it on `.md` URLs but not on markdown it negotiates on the page URL, while `serve()` and `markdownResponse()` always send it, so pass `noindex: false` when you answer a negotiated request yourself with `markdownResponse()`. `true`: on every markdown response. `false`: never. |
 | `linkHeader` | `boolean` | `true` | Adds a `Link` header to HTML responses that have a twin. |
@@ -40,14 +40,26 @@ function agentside(config: AgentsideConfig): {
 ## Sources
 
 ```ts
-type Source = string | LocalSource | RemoteSource;
+type Source = string | LocalSource | RemoteSource | HtmlSource;
 type LocalSource = (context: RenderContext) => string | null | undefined | Promise<string | null | undefined>;
 
 function remote(
   url: string | ((context: RenderContext) => string),
   options?: { headers?: Record<string, string> }
 ): RemoteSource;
+
+function fromHtml(options?: {
+  siteUrl?: string;
+  selector?: string;
+  excludeSelectors?: string[];
+  url?: string | ((context: RenderContext) => string);
+  origins?: string[];
+  headers?: Record<string, string>;
+  html?: (context: RenderContext) => string | null | undefined | Promise<string | null | undefined>;
+}): HtmlSource;
 ```
+
+`fromHtml` converts a page's HTML to its twin. Its `siteUrl` defaults to the config's. Unless `html` is given, it needs a `siteUrl` or `origins` and only fetches from those origins. The fetch sends `Accept: text/html` and an `X-Agentside-Fetch` header, which `handle` passes straight to `next()`. See [HTML pages](/routes#html-pages).
 
 ## Variant
 
@@ -223,7 +235,7 @@ function htmlToMarkdown(
 ): string;
 ```
 
-Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization.
+Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization. To convert pages at request time instead, use [`fromHtml`](/routes#html-pages).
 
 ### llmsTxt and llmsFullTxt
 

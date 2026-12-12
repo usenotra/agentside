@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
-import { agentside, remote, type AgentsideConfig, type ServeEvent } from "../src/index.js";
+import { agentside, fromHtml, remote, type AgentsideConfig, type ServeEvent } from "../src/index.js";
 
 // A local CMS: /ok serves markdown, /missing 404s, /flaky fails once with a 503, /down always 500s, /hang never answers.
 let flakyCalls = 0;
@@ -224,6 +224,33 @@ describe("query strings", () => {
     expect(first).toMatch(/^# Echo \d+\?q=a$/);
     expect(await text(twins, "/r.md?q=b")).toMatch(/^# Echo \d+\?q=b$/);
     expect(await text(twins, "/r.md?q=a")).toBe(first);
+  });
+
+  test("the source sees only the params that are in the key", async () => {
+    const hidden = counted();
+    const twins = hidden.instance();
+    await text(twins, "/p.md?utm_source=a&q=1");
+    expect(await text(twins, "/p.md?utm_source=b&q=1")).toBe("# q=1");
+    expect(hidden.seen).toEqual(["q=1"]);
+    const visible = counted();
+    const all = visible.instance({ ignoreParams: [] });
+    await text(all, "/p.md?utm_source=a");
+    expect(await text(all, "/p.md?utm_source=b")).toBe("# utm_source=b");
+  });
+
+  test("cache.queryParams keeps only the listed params in the key and the source", async () => {
+    const { instance, seen } = counted();
+    const twins = instance({ queryParams: ["q", "filter_*"] });
+    await text(twins, "/p.md?q=a&x=1");
+    expect(await text(twins, "/p.md?x=2&q=a&utm_source=y")).toBe("# q=a");
+    expect(await text(twins, "/p.md?q=a&filter_tag=t")).toBe("# filter_tag=t&q=a");
+    expect(seen).toEqual(["q=a", "filter_tag=t&q=a"]);
+  });
+
+  test("fromHtml with an html function is keyed by query", async () => {
+    const twins = agentside({ routes: { "/h": fromHtml({ html: ({ searchParams }) => `<h1>${searchParams.get("q")}</h1>` }) } });
+    expect(await text(twins, "/h.md?q=a")).toContain("a");
+    expect(await text(twins, "/h.md?q=b")).toContain("b");
   });
 
   test("a string source shares one entry across queries", async () => {
