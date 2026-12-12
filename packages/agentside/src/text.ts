@@ -51,7 +51,6 @@ export function toPagePath(pathname: string): string {
   return stripped === "" || stripped === "/index" ? "/" : stripped;
 }
 
-/** Route patterns without parameters, as the page paths they serve (`/pricing/` serves `/pricing`). */
 export function staticRoutePaths(routes: Readonly<Record<string, unknown>>): string[] {
   return Object.keys(routes)
     .filter((pattern) => !pattern.includes("["))

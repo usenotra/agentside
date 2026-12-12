@@ -10,9 +10,7 @@ import type { AgentsOptions } from "./types.js";
 export interface VercelRoutesOptions {
   /** The same agent options as `agentside({ agents })`, so static and on-demand pages detect the same user agents. */
   readonly agents?: AgentsOptions | false;
-  /** Origin for the canonical links, such as `"https://example.com"`. Without it they are root-relative. */
   readonly siteUrl?: string;
-  /** Add a `describedby` link to `/llms.txt` to every page, for sites that deploy one (see `prerenderHtml`). */
   readonly llms?: boolean;
 }
 
@@ -81,7 +79,6 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   };
   const origin = (options.siteUrl ?? "").replace(/\/+$/, "");
   const links = (...values: string[]) => [...values, ...(options.llms ? ['</llms.txt>; rel="describedby"; type="text/plain"'] : [])].join(", ");
-  // A twin's canonical URL is its HTML page, so search engines and agents credit the page.
   const markdownAt = (page: string) => ({ ...markdownHeaders, Link: links(`<${origin}${page}>; rel="canonical"`) });
   const markdownUrlAt = (page: string) => ({ ...markdownAt(page), "X-Robots-Tag": "noindex" });
   const nested = paths?.filter((path) => path !== "/").map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));

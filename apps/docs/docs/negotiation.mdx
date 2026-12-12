@@ -110,7 +110,6 @@ agentside({
     title: "Acme",
     description: "We make anvils.",
     sections: { "/legal": "Legal" },
-    // Defaults to every route without parameters; list pages of parameterised routes yourself.
     paths: async () => ["/", "/pricing", ...(await listPosts()).map((post) => `/blog/${post.slug}`)],
   },
 });

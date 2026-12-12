@@ -310,7 +310,6 @@ describe("llms.txt", () => {
         "",
       ].join("\n")
     );
-    // Missing pages are left out quietly; failing ones are left out and reported. Skipped pages never appear.
     expect(errors).toEqual(["/docs/broken"]);
   });
 

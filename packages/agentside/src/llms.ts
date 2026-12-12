@@ -58,15 +58,10 @@ export function llmsFullTxt(pages: readonly PrerenderedPage[], options: { readon
     .join("\n\n---\n\n")}\n`;
 }
 
-/**
- * The text of the first `# ` heading outside fenced code blocks, which llms.txt uses as the page's link title.
- * A closing `#` sequence is dropped only after whitespace, so `# C#` stays `C#`.
- */
 export function markdownTitle(markdown: string): string | undefined {
   let fence: string | null = null;
   for (const line of markdown.split(/\r\n?|\n/)) {
     if (fence !== null) {
-      // A closing fence uses the same character, is at least as long and has no info string.
       const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
       if (closing && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
       continue;

@@ -96,7 +96,6 @@ export function agentside(config: AgentsideConfig) {
               200,
               {
                 "X-Agentside-Variant": variant,
-                // The HTML page is the canonical URL, so search engines and agents credit the page, not its twin.
                 Link: [`<${origin(request)}${path}>; rel="canonical"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
               },
               tokens
@@ -138,7 +137,6 @@ export function agentside(config: AgentsideConfig) {
         )
       );
     };
-    // Bounded like prerendering, so a large site doesn't render every page at once on a cold cache.
     const pages = await Effect.runPromise(
       Effect.forEach(
         paths.filter((path) => !isSkipped(path)),
