@@ -142,7 +142,7 @@ Markdown responses get `Content-Type: text/markdown`, `Vary: Accept, User-Agent`
 
 Framework adapters that write the Build Output API (`@astrojs/vercel`, SvelteKit's `adapter-vercel`, Nuxt's `vercel` preset) don't use `vercel.json` for this. Run `applyVercelBuildOutput({ paths })` after their build instead; it inserts the same routes into `.vercel/output/config.json` before `{ "handle": "filesystem" }`.
 
-On Netlify, run `writeNetlifyEdgeFunction({ paths })` after the build. It writes a self-contained edge function to `.netlify/v1/edge-functions/agentside.js` that makes the same decisions and sets the same headers, without touching `netlify.toml` or `_redirects`.
+On Netlify, run `writeNetlifyEdgeFunction({ paths })` after the build. It writes a self-contained edge function to `.netlify/v1/edge-functions/agentside.js` that makes the same decisions and sets the same headers as the Vercel routes, except that a page without a `.md` file falls back to HTML and `.md` headers are only set when the file exists. It doesn't touch `netlify.toml` or `_redirects`.
 
 `handle` serves markdown whenever `Accept` mentions `text/markdown` by default, the same rule as the CDN, so static and on-demand pages agree. Set `accept: "q-value"` for strict q-value negotiation when no CDN rules are involved.
 

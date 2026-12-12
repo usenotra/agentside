@@ -87,8 +87,12 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   const nested = paths?.filter((path) => path !== "/").map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pagePattern = nested ? `(${nested.join("|")})` : "((?!.*\\.).*[^/])";
   const routes = [
-    { src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true },
-    { src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true },
+    ...(!paths || paths.includes("/") ? [{ src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true }] : []),
+    ...(!nested
+      ? [{ src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true }]
+      : nested.length > 0
+        ? [{ src: `^/(${nested.join("|")})\\.md$`, headers: markdownUrlAt("/$1"), continue: true }]
+        : []),
     ...(!paths || paths.includes("/")
       ? [
           {

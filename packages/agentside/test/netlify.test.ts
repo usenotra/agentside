@@ -17,7 +17,7 @@ const CLAUDE_CODE = "Claude-User (claude-code/2.1.3; +https://support.anthropic.
 const GPTBOT = "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)";
 const HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8";
 
-const site: Record<string, { body: string; type: string; link?: string }> = {
+const site: Record<string, { body: string; type: string; link?: string; robots?: string }> = {
   "/": { body: "<h1>Home</h1>", type: "text/html; charset=utf-8" },
   "/pricing": { body: "<h1>Pricing</h1>", type: "text/html; charset=utf-8" },
   "/about": { body: "<h1>About</h1>", type: "text/html; charset=utf-8" },
@@ -36,6 +36,7 @@ function origin(request: Request) {
       "Cache-Control": "public, max-age=0, must-revalidate",
       Vary: "Accept-Encoding",
       ...(file.link ? { Link: file.link } : {}),
+      ...(file.robots ? { "X-Robots-Tag": file.robots } : {}),
     },
   });
 }
@@ -135,9 +136,19 @@ describe("netlify edge function", () => {
       const linked = await get("all", "/pricing.md");
       expect(linked.headers.get("link")).toBe('<https://acme.dev/pricing.md>; rel="self", </pricing>; rel="canonical"');
       const negotiated = await get("all", "/pricing", { "user-agent": GPTBOT });
-      expect(negotiated.headers.get("link")).toBe('</pricing>; rel="canonical"');
+      expect(negotiated.headers.get("link")).toBe('<https://acme.dev/pricing.md>; rel="self", </pricing>; rel="canonical"');
+      expect(negotiated.headers.get("x-robots-tag")).toBeNull();
     } finally {
       delete site["/pricing.md"]!.link;
+    }
+    site["/pricing.md"]!.robots = "noai";
+    try {
+      const negotiated = await get("all", "/pricing", { "user-agent": GPTBOT });
+      expect(negotiated.headers.get("x-robots-tag")).toBe("noai");
+      const linked = await get("all", "/pricing.md");
+      expect(linked.headers.get("x-robots-tag")).toBe("noindex");
+    } finally {
+      delete site["/pricing.md"]!.robots;
     }
     const index = await get("all", "/index.md");
     expect(index.headers.get("link")).toBe('</>; rel="canonical"');
@@ -221,6 +232,8 @@ describe("netlify edge function without its config", () => {
     expect(await direct("all", "/style.css", { accept: "text/markdown", "user-agent": GPTBOT })).toBeUndefined();
     expect(await direct("all", "/docs/v1.2", { "user-agent": BROWSER })).toBeUndefined();
     expect(await direct("all", "/.md")).toBeUndefined();
+    expect(await direct("paths", "/blog.md")).toBeUndefined();
+    expect((await direct("paths", "/pricing.md"))?.headers.get("x-robots-tag")).toBe("noindex");
   });
 });
 
@@ -250,6 +263,11 @@ describe("netlifyEdgeFunction source", () => {
     expect(match(listed, "/docs/aXb")).toBe(false);
     expect(match(listed, "/")).toBe(false);
     expect(match(listed, "/other")).toBe(false);
+    expect(match(listed, "/pricing.md")).toBe(true);
+    expect(match(listed, "/docs/a.b.md")).toBe(true);
+    expect(match(listed, "/other.md")).toBe(false);
+    expect(match(listed, "/index.md")).toBe(false);
+    expect(match(netlifyEdgeFunction(["/"]), "/index.md")).toBe(true);
   });
 
   test("writeNetlifyEdgeFunction writes to the Netlify Frameworks API folder by default", async () => {

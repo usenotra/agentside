@@ -28,6 +28,7 @@ interface EdgeContext {
 }
 
 function createHandler(settings: EdgeSettings) {
+  const TWIN_REQUEST = "X-Agentside-Twin";
   const accept = new RegExp(settings.accept, "i");
   const agents = settings.agents === null ? null : new RegExp(settings.agents, "i");
   const pages = settings.pages === null ? null : new Set(settings.pages);
@@ -42,9 +43,8 @@ function createHandler(settings: EdgeSettings) {
     if (pages) return pages.has(page) ? page : null;
     return page.includes(".") ? null : page;
   };
-  const withHeaders = (response: Response, set: Record<string, string>, drop: readonly string[] = []) => {
+  const withHeaders = (response: Response, set: Record<string, string>) => {
     const headers = new Headers(response.headers);
-    for (const name of drop) headers.delete(name);
     for (const [name, value] of Object.entries(set)) {
       const existing = headers.get(name);
       if (name === "Vary" && existing) {
@@ -74,9 +74,10 @@ function createHandler(settings: EdgeSettings) {
     const { pathname } = url;
 
     if (pathname.endsWith(".md") && pathname.length > 4) {
+      const page = pathname === "/index.md" ? "/" : pathname.slice(0, -3);
+      if (request.headers.has(TWIN_REQUEST) || (pages && !pages.has(page))) return undefined;
       const response = await context.next();
       if (!response.ok) return response;
-      const page = pathname === "/index.md" ? "/" : pathname.slice(0, -3);
       return withHeaders(response, { ...markdownHeaders(page), "X-Robots-Tag": "noindex" });
     }
 
@@ -88,9 +89,9 @@ function createHandler(settings: EdgeSettings) {
 
     if (wantsMarkdown) {
       const twin = new URL(twinOf(page), url);
-      const response = await fetch(twin, { method: request.method, headers: { Accept: "text/markdown" }, redirect: "manual" });
+      const response = await fetch(twin, { method: request.method, headers: { Accept: "text/markdown", [TWIN_REQUEST]: "1" }, redirect: "manual" });
       if (response.ok) {
-        return withHeaders(response, markdownHeaders(page), ["Link", "X-Robots-Tag"]);
+        return withHeaders(response, markdownHeaders(page));
       }
       await response.body?.cancel();
       return withHeaders(await context.next(), { Vary: "Accept, User-Agent" });
@@ -115,10 +116,11 @@ export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyE
     llms: options.llms ?? false,
   };
   const nested = pages?.filter((page) => page !== "/").map((page) => escapeRegex(page.slice(1)));
+  const root = !pages || pages.includes("/");
   const pattern = [
-    "^/.+\\.md$",
-    ...(!pages || pages.includes("/") ? ["^/$"] : []),
-    ...(!nested ? ["^/[^.]+$"] : nested.length > 0 ? [`^/(${nested.join("|")})/?$`] : []),
+    ...(root ? ["^/$"] : []),
+    ...(pages && root ? ["^/index\\.md$"] : []),
+    ...(!nested ? ["^/[^.]+$", "^/.+\\.md$"] : nested.length > 0 ? [`^/(${nested.join("|")})/?$`, `^/(${nested.join("|")})\\.md$`] : []),
   ];
   const config = { pattern, method: ["GET", "HEAD"], onError: "bypass" };
   return [

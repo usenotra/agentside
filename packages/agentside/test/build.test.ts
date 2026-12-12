@@ -222,6 +222,15 @@ describe("vercelRoutes", () => {
     expect(markdown("text/html,*/*;q=0.8")).toBe(false);
   });
 
+  test("paths limit the .md headers to listed pages too", () => {
+    const sources = vercelRoutes(["/pricing"]).routes.filter((route) => !("dest" in route)).map((route) => new RegExp(route.src));
+    const covered = (path: string) => sources.some((source) => source.test(path));
+    expect(covered("/pricing.md")).toBe(true);
+    expect(covered("/README.md")).toBe(false);
+    expect(covered("/index.md")).toBe(false);
+    expect(vercelRoutes(["/"]).routes.some((route) => route.src === "^/index\\.md$")).toBe(true);
+  });
+
   test("paths limit the rewrite to pages with a twin", () => {
     const { routes } = vercelRoutes(["/", "/pricing"]);
     const rewrites = routes.filter((route) => "dest" in route);
