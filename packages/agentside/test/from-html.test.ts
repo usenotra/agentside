@@ -10,9 +10,6 @@ const PAGE = `<!doctype html><html><head><title>Guide</title></head><body>
 <article class="body"><h1>Guide</h1><p>Read the <a href="other">other page</a>.</p></article></main>
 </body></html>`;
 
-// A site whose own server runs `handle`, the way an app with `fromHtml()` routes does, so twins are converted from
-// HTML that is fetched back through the same handler. `hits` counts the app's HTML renders per path, and `seen`
-// records the headers each one was asked with.
 let instance: Agentside | null = null;
 let hits: Record<string, number> = {};
 let seen: Headers[] = [];
@@ -45,7 +42,6 @@ const site = Bun.serve({
   },
 });
 
-// Another origin, which no test trusts: it must never be fetched.
 let elsewhereHits = 0;
 const other = Bun.serve({
   port: 0,
@@ -70,7 +66,6 @@ beforeEach(() => {
   elsewhereHits = 0;
 });
 
-/** Starts the site with these routes and requests `path` from it over HTTP. */
 async function get(config: Partial<AgentsideConfig>, path: string, headers: Record<string, string> = {}) {
   instance = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) }, retries: 0, ...config });
   const response = await fetch(`${origin}${path}`, { headers });

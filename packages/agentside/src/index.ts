@@ -168,8 +168,6 @@ export function agentside(config: AgentsideConfig) {
 
     async handle(request: Request, next: () => Promise<Response>): Promise<Response> {
       if (!SERVABLE_METHODS.has(request.method)) return next();
-      // fromHtml() fetching this page's HTML: answering with its twin would convert markdown, or loop. The marker is in
-      // Vary so a shared cache never serves this HTML to an agent that would have been sent the twin.
       if (request.headers.has(HTML_FETCH_HEADER)) {
         return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
       }

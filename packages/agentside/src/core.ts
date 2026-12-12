@@ -7,7 +7,6 @@ import type { Agent, AgentsideConfig, HtmlSource, LocalSource, RemoteSource, Ren
 
 export const CONTROL = "control";
 
-/** Sent on the requests `fromHtml()` makes for a page's HTML. `handle` passes them straight to the app. */
 export const HTML_FETCH_HEADER = "x-agentside-fetch";
 
 const MAX_REDIRECTS = 5;
@@ -103,8 +102,6 @@ function originOf(url: string) {
   }
 }
 
-// A request's URL comes from its Host header, which the client controls, so `fromHtml()` only fetches from origins
-// the config names. Without one it could be pointed at any host, including internal ones.
 const checkHtmlSources = Effect.fn("Agentside.checkHtmlSources")(function* (config: AgentsideConfig) {
   const sources = [
     ...Object.entries(config.routes),
@@ -162,7 +159,6 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return yield* response.text.pipe(Effect.mapError(remoteFailed));
   });
 
-  // Redirects are followed here rather than by fetch, so each hop is checked against the trusted origins too.
   const fetchPage = Effect.fn("Agentside.fetchPage")(function* (source: HtmlSource, context: RenderContext) {
     const trusted = new Set(
       [source.siteUrl, ...(source.origins ?? [])].flatMap((origin) => (origin === undefined ? [] : [originOf(origin)]))
@@ -194,7 +190,6 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       if (response.status < 200 || response.status >= 300) {
         return yield* new RemoteFailed({ path: context.path, url, status: response.status });
       }
-      // Anything but HTML, such as a markdown twin the app negotiated anyway, is not converted.
       const type = response.headers["content-type"] ?? "text/html";
       if (!HTML_TYPES.has(type.split(";")[0]?.trim().toLowerCase() ?? "")) {
         return yield* new RemoteFailed({ path: context.path, url, cause: new Error(`fromHtml: expected HTML, got ${type}`) });
@@ -206,8 +201,6 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   const renderHtml = Effect.fn("Agentside.renderHtml")(function* (source: HtmlSource, context: RenderContext) {
     const page = source.html ? { html: yield* renderLocal(source.html, context), url: undefined } : yield* fetchPage(source, context);
     if (page === null || page.html === null || page.html === undefined) return null;
-    // Relative links resolve against the page. With siteUrl, its path is moved onto siteUrl, so links in HTML fetched
-    // from another origin still point at the public site.
     const path = page.url === undefined ? context.path : new URL(page.url).pathname;
     const siteUrl = source.siteUrl === undefined ? page.url : new URL(path, source.siteUrl).href;
     const options = { ...(source.selector === undefined ? {} : { selector: source.selector }), ...(siteUrl === undefined ? {} : { siteUrl }) };
