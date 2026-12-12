@@ -12,7 +12,8 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "check-types": "turbo run check-types",
-    "bench": "bun run --cwd bench bench"
+    "bench": "bun run --cwd bench bench",
+    "test": "bun run --cwd packages/agentside test"
   },
   "devDependencies": {
     "turbo": "2.11.10",
