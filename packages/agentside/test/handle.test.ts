@@ -122,6 +122,12 @@ describe("what never gets touched", () => {
     expect((await handle({ skip: ["/pricing"] }, get("/pricing", { "user-agent": GPTBOT }))).body).toBe("<h1>html</h1>");
   });
 
+  test("skip covers the skipped page's own .md URL, and /index.md for a skipped home page (#13)", async () => {
+    expect((await handle({ skip: ["/pricing"] }, get("/pricing.md"))).body).toBe("<h1>html</h1>");
+    expect((await handle({ skip: ["/"] }, get("/index.md"))).body).toBe("<h1>html</h1>");
+    expect((await handle({ skip: ["/pricing"] }, get("/blog/hello.md"))).body).toBe("# hello");
+  });
+
   test("non-GET methods go to next()", async () => {
     const { body } = await handle({}, get("/pricing", { accept: "text/markdown" }, "POST"));
     expect(body).toBe("<h1>html</h1>");
