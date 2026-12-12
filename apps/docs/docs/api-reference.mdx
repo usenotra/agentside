@@ -32,6 +32,7 @@ function agentside(config: AgentsideConfig): {
 | `noindex` | `boolean` | unset | `X-Robots-Tag: noindex` on markdown responses. Unset: `handle` sends it on `.md` URLs but not on markdown it negotiates on the page URL, while `serve()` and `markdownResponse()` always send it, so pass `noindex: false` when you answer a negotiated request yourself with `markdownResponse()`. `true`: on every markdown response. `false`: never. |
 | `linkHeader` | `boolean` | `true` | Adds a `Link` header to HTML responses that have a twin. |
 | `normalize` | `boolean` | `true` | Replaces typographic Unicode with ASCII. |
+| `notFound` | `string \| ({ path, request }) => string` | built-in message | Markdown body of the 404 for a twin that doesn't exist. See [Error handling](/error-handling#the-404-body). |
 | `siteUrl` | `string` | the request's origin | Origin for canonical links and llms.txt URLs. Set it when a proxy rewrites the host. |
 | `llms` | `RuntimeLlmsOptions \| false` | | Serves `/llms.txt` and `/llms-full.txt` and links to them. `LlmsOptions` without `siteUrl`, plus `paths?: string[] \| (request) => Awaitable<string[]>`. See [llms.txt](/negotiation#llmstxt). |
 | `onServe` | `(event: ServeEvent) => void` | | Runs after every successful markdown response. |

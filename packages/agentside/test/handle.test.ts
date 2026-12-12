@@ -172,6 +172,37 @@ describe("failures never break a page", () => {
     expect(response.status).toBe(404);
     expect(isMarkdown(response)).toBe(true);
   });
+
+  test("notFound replaces the 404 body, as a string or per path", async () => {
+    const fixed = await handle({ notFound: "# Gone\n" }, get("/blog/missing.md"));
+    expect(fixed.response.status).toBe(404);
+    expect(fixed.body).toBe("# Gone\n");
+    const perPath = await handle({ notFound: ({ path }) => `# No twin for ${path}\n` }, get("/blog/missing.md"));
+    expect(perPath.body).toBe("# No twin for /blog/missing\n");
+  });
+
+  test("the default 404 points agents at llms.txt when it is served", async () => {
+    const { body } = await handle({ llms: { title: "Acme" } }, get("/blog/missing.md"));
+    expect(body).toContain("(https://example.com/llms.txt)");
+    const without = await handle({}, get("/blog/missing.md"));
+    expect(without.body).not.toContain("llms.txt");
+  });
+
+  test("a throwing notFound falls back to the default body and reports to onError", async () => {
+    const errors: string[] = [];
+    const { response, body } = await handle(
+      {
+        notFound: () => {
+          throw new Error("template broke");
+        },
+        onError: (_, path) => errors.push(path),
+      },
+      get("/blog/missing.md")
+    );
+    expect(response.status).toBe(404);
+    expect(body).toContain("No markdown version of /blog/missing exists.");
+    expect(errors).toEqual(["/blog/missing"]);
+  });
 });
 
 describe("markdown response headers", () => {

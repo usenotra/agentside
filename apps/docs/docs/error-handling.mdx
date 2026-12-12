@@ -18,6 +18,19 @@ A markdown twin is a second copy of your content, so it should never make a page
 
 A negotiated request is one that Agentside answered with markdown because of the `Accept` header or the user agent. Those visitors asked for your page, so a broken twin falls back to the page instead of an error.
 
+## The 404 body
+
+An explicit `.md` request for a page without a twin gets a markdown 404 saying no markdown version exists, plus a link to `llms.txt` when `llms` is set, so an agent that guessed a URL can find the pages that do have one. `notFound` replaces that body with your own markdown, either one string or a function of the page path and request.
+
+```ts
+agentside({
+  routes,
+  notFound: ({ path }) => `# No markdown for ${path}\n\nOpen [the docs index](https://example.com/docs.md) instead.\n`,
+});
+```
+
+The response stays a `404` with the usual markdown headers. If the function throws, the default body is sent and `onError` hears about it. Negotiated requests never see this body, since a missing twin falls back to your HTML page.
+
 ## Retries
 
 Remote and HTML sources (`remote()` and `fromHtml()`) retry network errors and `408`, `429`, `500`, `502`, `503` and `504` responses with jittered exponential backoff that starts at 100 milliseconds. Any other status fails immediately because retrying will not change it.
