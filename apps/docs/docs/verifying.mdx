@@ -1,0 +1,76 @@
+---
+title: Verifying a deployment
+description: Check a live site with agentside check to confirm agents get markdown twins and browsers still get HTML.
+sidebar:
+  order: 9
+---
+
+Tests prove your config works in isolation. `agentside check` proves it survived your framework, CDN and hosting setup by requesting a live URL the way browsers and agents do.
+
+```sh
+npx @usenotra/agentside check https://example.com/pricing
+```
+
+```
+https://example.com
+  ✓ llms.txt: /llms.txt lists the site for agents
+
+/pricing
+  ✓ html: browsers get HTML at /pricing
+  ✓ alternate: HTML links to /pricing.md
+  ✓ vary: HTML varies on Accept and User-Agent
+  ✓ markdown: /pricing.md returns markdown
+  ✓ canonical: /pricing.md points search engines at /pricing
+  ✓ accept: Accept: text/markdown on /pricing returns markdown
+  ✓ agent: known agents get markdown at /pricing
+  ✓ heading: headings match: "Pricing"
+
+9 passed, 0 warnings, 0 failed
+```
+
+It exits with `1` when any check fails, so it can gate a deploy in CI. Warnings don't change the exit code.
+
+## Checks
+
+| Check | Fails or warns when |
+| --- | --- |
+| `html` | Fails when a browser request for the page doesn't get a `200` `text/html` response. |
+| `alternate` | Warns when the HTML has neither a `Link: rel="alternate"` header nor a `<link rel="alternate" type="text/markdown">` tag pointing to the twin. |
+| `vary` | Fails when the HTML is missing `Vary: Accept`, since a CDN could then cache markdown and serve it to browsers. Warns when only `User-Agent` is missing. |
+| `markdown` | Fails when the `.md` URL doesn't return a non-empty `200` `text/markdown` body, or returns an HTML document. |
+| `canonical` | Warns when the twin has no `Link: rel="canonical"` header pointing back to the page. |
+| `accept` | Fails when `Accept: text/markdown` on the page URL doesn't return markdown. Warns when it returns different markdown than the `.md` URL. |
+| `agent` | Warns when a known agent user agent (GPTBot by default) gets HTML, which is expected with `agents: false`. |
+| `heading` | Warns when the page's `<h1>` differs from the twin's first `#` heading or frontmatter `title`. |
+| `llms.txt` | Warns when `/llms.txt` is missing or isn't an llms.txt index. |
+
+## Options
+
+| Flag | Description |
+| --- | --- |
+| `--path <path>` | Page path to check, repeatable. Defaults to the URL's path. |
+| `--llms` | Check the pages `/llms.txt` links to on the same origin, and fail without one. |
+| `--limit <n>` | Maximum pages taken from `/llms.txt`, 20 by default. |
+| `--header "Name: value"` | Extra header on every request, repeatable. Use it for preview protection, such as `x-vercel-protection-bypass`. |
+| `--agent <ua>` | User agent for the `agent` check. |
+| `--no-agent` | Skip the `agent` check. |
+| `--no-headings` | Skip the `heading` check. |
+| `--timeout <ms>` | Per-request timeout, 10000 by default. |
+| `--json` | Print the full report as JSON. |
+
+```sh
+npx @usenotra/agentside check https://preview.example.com --llms --header "x-vercel-protection-bypass: $BYPASS_SECRET"
+```
+
+## From code
+
+`check` is exported from `@usenotra/agentside/build` and resolves to the same report the CLI prints. It never throws for a failing site, only for an invalid URL.
+
+```ts
+import { check, formatReport } from "@usenotra/agentside/build";
+
+const report = await check("https://example.com", { paths: ["/", "/pricing"] });
+if (!report.ok) throw new Error(formatReport(report));
+```
+
+See [`check`](/api-reference#check) for every option.

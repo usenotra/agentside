@@ -1,18 +1,20 @@
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
+import * as Checks from "./check.js";
 import * as Programs from "./prerender.js";
 import { describeError } from "./prerender.js";
 import { PrerenderFailed } from "./errors.js";
-import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
+import type { AgentsideConfig, CheckOptions, CheckReport, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
 import * as Netlify from "./netlify.js";
 import * as Vercel from "./vercel.js";
 
+export { formatReport } from "./check.js";
 export { htmlToMarkdown } from "./html.js";
 export { llmsFullTxt, llmsTxt } from "./llms.js";
 export { vercelRoutes, type VercelRoutesOptions } from "./vercel.js";
 export { netlifyEdgeFunction, type NetlifyEdgeFunctionOptions, type WriteNetlifyEdgeFunctionOptions } from "./netlify.js";
-export type { PrerenderOptions, PrerenderResult } from "./types.js";
+export type { CheckOptions, CheckReport, CheckResult, CheckStatus, PageCheck, PrerenderOptions, PrerenderResult } from "./types.js";
 
 function toError(error: { readonly _tag: string; readonly message?: string; readonly path?: string; readonly cause?: unknown }) {
   if (error instanceof PrerenderFailed) {
@@ -42,4 +44,8 @@ export function applyVercelBuildOutput(
 
 export function writeNetlifyEdgeFunction(options?: Netlify.WriteNetlifyEdgeFunctionOptions): Promise<string> {
   return run(Netlify.writeNetlifyEdgeFunction(options));
+}
+
+export function check(url: string, options?: CheckOptions): Promise<CheckReport> {
+  return run(Checks.check(url, options));
 }

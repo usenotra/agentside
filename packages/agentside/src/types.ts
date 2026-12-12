@@ -159,3 +159,33 @@ export interface PrerenderResult {
   readonly written: readonly string[];
   readonly skipped: readonly string[];
 }
+
+export type CheckStatus = "pass" | "warn" | "fail";
+
+export interface CheckResult {
+  readonly name: string;
+  readonly status: CheckStatus;
+  readonly message: string;
+}
+
+export interface PageCheck {
+  readonly path: string;
+  readonly checks: readonly CheckResult[];
+}
+
+export interface CheckReport {
+  readonly ok: boolean;
+  readonly origin: string;
+  readonly site: readonly CheckResult[];
+  readonly pages: readonly PageCheck[];
+}
+
+export interface CheckOptions {
+  readonly paths?: readonly string[] | "llms";
+  readonly limit?: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly agent?: string | false;
+  readonly headings?: boolean;
+  readonly timeoutMs?: number;
+  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>;
+}
