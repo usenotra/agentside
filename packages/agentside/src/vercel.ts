@@ -3,11 +3,13 @@ import { readFile, writeFile } from "node:fs/promises";
 
 import { Effect, Schema } from "effect";
 
-import { KNOWN_AGENTS } from "./agents.js";
+import { createAgentDetector } from "./agents.js";
 import { FileFailed, InvalidConfig } from "./errors.js";
+import type { AgentsOptions } from "./types.js";
 
-function escapeRegex(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\:]/g, "\\$&");
+export interface VercelRoutesOptions {
+  /** The same agent options as `agentside({ agents })`, so static and on-demand pages detect the same user agents. */
+  readonly agents?: AgentsOptions | false;
 }
 
 // Vercel header conditions take a regex without flags, so letters are matched in both cases by hand, the way
@@ -18,15 +20,44 @@ function caseless(value: string) {
 
 const MARKDOWN_TYPE = `${caseless("text/")}(${caseless("x-")})?${caseless("markdown")}`;
 
-export function vercelRoutes(paths?: readonly string[]) {
-  const agentTokens = [
-    ...new Set(
-      KNOWN_AGENTS.filter((agent) => agent.name !== "Google-Extended").flatMap((agent) => [
-        agent.name,
-        agent.name.toLowerCase(),
-      ])
-    ),
-  ];
+// Like `caseless`, for a regex source: escapes, character classes and group modifiers stay as they are.
+function caseInsensitive(source: string) {
+  let out = "";
+  let inClass = false;
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i] ?? "";
+    if (char === "\\") {
+      out += char + (source[i + 1] ?? "");
+      i++;
+    } else if (inClass) {
+      if (char === "]") inClass = false;
+      out += char;
+    } else if (char === "[") {
+      inClass = true;
+      out += char;
+    } else if (char === "(" && source[i + 1] === "?") {
+      // Group modifiers such as (?: or (?<name> pass through untouched.
+      const end = source[i + 2] === "<" ? source.indexOf(">", i) + 1 : i + 3;
+      out += source.slice(i, end);
+      i = end - 1;
+    } else {
+      const lower = char.toLowerCase();
+      const upper = char.toUpperCase();
+      out += lower === upper ? char : `[${lower}${upper}]`;
+    }
+  }
+  return out;
+}
+
+export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
+  // Google-Extended and Applebot-Extended are robots.txt tokens, never sent as user agents.
+  const agentPattern =
+    options.agents === false
+      ? null
+      : createAgentDetector({
+          ...options.agents,
+          exclude: [...(options.agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
+        }).pattern;
   const conditions = [
     {
       has: [{ type: "header", key: "accept", value: `.*${MARKDOWN_TYPE}.*` }],
@@ -34,8 +65,8 @@ export function vercelRoutes(paths?: readonly string[]) {
         { type: "header", key: "accept", value: `^.*${MARKDOWN_TYPE}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
       ],
     },
-    { has: [{ type: "header", key: "user-agent", value: `.*(${agentTokens.map(escapeRegex).join("|")}).*` }] },
-  ] as const;
+    ...(agentPattern ? [{ has: [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(agentPattern)}).*` }] }] : []),
+  ];
   // noindex only on .md URLs: on the page URL the twin is the page itself for AI search crawlers, and a crawler
   // that honors the header could drop the page from its index.
   // Static twins have no variants, so they always serve control, matching what `handle` sends.
@@ -85,7 +116,7 @@ const BuildOutputConfig = Schema.fromJsonString(
 );
 
 export const applyVercelBuildOutput = Effect.fn("Agentside.applyVercelBuildOutput")(function* (
-  options: { readonly outputDir?: string; readonly paths?: readonly string[] } = {}
+  options: { readonly outputDir?: string; readonly paths?: readonly string[] } & VercelRoutesOptions = {}
 ) {
   const file = join(options.outputDir ?? ".vercel/output", "config.json");
   const text = yield* Effect.tryPromise({
@@ -98,7 +129,7 @@ export const applyVercelBuildOutput = Effect.fn("Agentside.applyVercelBuildOutpu
   const existing = config.routes ?? [];
   const filesystem = existing.findIndex((route) => route["handle"] === "filesystem");
   const insertAt = filesystem === -1 ? 0 : filesystem;
-  const routes = [...existing.slice(0, insertAt), ...vercelRoutes(options.paths).routes, ...existing.slice(insertAt)];
+  const routes = [...existing.slice(0, insertAt), ...vercelRoutes(options.paths, options).routes, ...existing.slice(insertAt)];
   yield* Effect.tryPromise({
     try: () => writeFile(file, `${JSON.stringify({ ...config, routes }, null, 2)}\n`),
     catch: (cause) => new FileFailed({ path: file, operation: "write", cause }),
