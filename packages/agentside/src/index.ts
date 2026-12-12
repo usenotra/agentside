@@ -59,8 +59,10 @@ export function agentside(config: AgentsideConfig) {
   const detect =
     config.agents === undefined ? detectAgent : config.agents === false ? () => null : createAgentDetector(config.agents).detect;
 
-  const isSkipped = (pathname: string) =>
+  const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
+  // Check the page path too, so a skipped page's .md twin (`/pricing.md`, `/index.md`) is skipped with it.
+  const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
 
   const respond = Effect.fnUntraced(function* (
     request: Request,
