@@ -54,15 +54,15 @@ Coming from Gauge's agent-readable instead? See [Migrating from agent-readable](
 
 | Scenario | Dualmark | agent-readable | Agentside |
 | --- | --- | --- | --- |
-| Agent detection, browser user agent | 531 ns | 321 ns | 146 ns |
-| Agent detection, AI bot user agent | 538 ns | 296 ns | 157 ns |
-| Accept negotiation, browser header | 431 ns | 376 ns | 216 ns |
-| Unicode normalisation, 5 KB of markdown | 21.5 µs | not supported | 2.8 µs |
-| Browser request that gets HTML | 1.97 µs | 2.47 µs | 1.70 µs |
-| Agent request, route 200 of 200 | 38.4 µs | 2.47 µs | 2.12 µs (13.0 µs without cache) |
-| `.md` request on a parameterised route | 36.8 µs | 1.87 µs | 1.55 µs (11.4 µs without cache) |
+| Agent detection, browser user agent | 568 ns | 346 ns | 181 ns |
+| Agent detection, AI bot user agent | 532 ns | 333 ns | 193 ns |
+| Accept negotiation, browser header | 445 ns | 389 ns | 220 ns |
+| Unicode normalisation, 5 KB of markdown | 21.7 µs | not supported | 2.9 µs |
+| Browser request that gets HTML | 1.83 µs | 2.39 µs | 1.74 µs |
+| Agent request, route 200 of 200 | 37.4 µs | 2.13 µs | 2.05 µs (11.8 µs without cache) |
+| `.md` request on a parameterised route | 36.3 µs | 2.00 µs | 1.58 µs (12.0 µs without cache) |
 
-The detection rows pass a freshly built user agent string on every iteration, so the JIT can't reuse the result for a constant input.
+The detection rows give every iteration a different user agent, the real one plus a counter suffix that matches no pattern, so no library can reuse a result from a repeated input.
 
 A cache hit skips Effect entirely and answers from a plain map. Without the cache agent-readable is faster, since it returns the resolver's string as it is, with no Unicode normalisation, token count, variants or fallback to the HTML page when the resolver fails.
 

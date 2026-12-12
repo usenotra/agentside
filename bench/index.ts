@@ -50,7 +50,12 @@ async function agentReadableMiddleware(req: Request, next: () => Promise<Respons
   return applyMarkdownHeaders(req, await next(), { userAgents: true });
 }
 
-const fresh = (value: string) => `${value} `.slice(0, -1);
+let iteration = 0;
+const fresh = (value: string) => {
+  const ua = `${value} i${++iteration}`;
+  ua.charCodeAt(ua.length - 1);
+  return ua;
+};
 const uaRequest = (ua: string) => request("/", { "user-agent": fresh(ua) });
 
 const routes = Object.fromEntries([

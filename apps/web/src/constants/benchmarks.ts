@@ -7,10 +7,10 @@ export const BENCHMARK_VENDORS: readonly BenchmarkVendor[] = [
 ];
 
 export const BENCHMARK_ROWS: readonly BenchmarkRow[] = [
-  { scenario: "Agent gets a markdown page, cached", cells: ["2.12 µs", "2.47 µs (no cache)", "38.4 µs (no cache)"] },
-  { scenario: "Agent gets a markdown page, cache off", cells: ["13.0 µs", "2.47 µs", "38.4 µs"], best: 1 },
-  { scenario: "Agent detection", cells: ["146 to 157 ns", "296 to 321 ns", "531 to 538 ns"] },
-  { scenario: "Browser request getting HTML", cells: ["1.70 µs", "2.47 µs", "1.97 µs"] },
+  { scenario: "Agent gets a markdown page, cached", cells: ["2.05 µs", "2.13 µs (no cache)", "37.4 µs (no cache)"] },
+  { scenario: "Agent gets a markdown page, cache off", cells: ["11.8 µs", "2.13 µs", "37.4 µs"], best: 1 },
+  { scenario: "Agent detection", cells: ["181 to 193 ns", "333 to 346 ns", "532 to 568 ns"] },
+  { scenario: "Browser request getting HTML", cells: ["1.74 µs", "2.39 µs", "1.83 µs"] },
   {
     scenario: "Agent hits a page whose render throws",
     cells: ["Serves the HTML page", "Request throws", "Request throws"],

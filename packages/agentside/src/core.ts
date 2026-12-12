@@ -172,9 +172,18 @@ const checkHtmlSources = Effect.fn("Agentside.checkHtmlSources")(function* (conf
   }
 });
 
+const checkVariantIds = Effect.fn("Agentside.checkVariantIds")(function* (config: AgentsideConfig) {
+  for (const [pattern, list] of Object.entries(config.variants ?? {})) {
+    if (list.some((variant) => variant.id === CONTROL)) {
+      return yield* new InvalidConfig({ message: `route "${pattern}": "${CONTROL}" is reserved for the route's own source` });
+    }
+  }
+});
+
 export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConfig) {
   const { exact, params } = yield* compileRoutes(config.routes);
   yield* checkHtmlSources(config);
+  yield* checkVariantIds(config);
   const timeoutMs = config.timeoutMs ?? 5000;
   const variants = config.variants ?? {};
   const http = (yield* HttpClient.HttpClient).pipe(

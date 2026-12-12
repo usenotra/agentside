@@ -417,3 +417,9 @@ describe("cache hits", () => {
     expect(variantCalls).toBe(2);
   });
 });
+
+test("a variant cannot reuse the reserved control id", () => {
+  expect(() => agentside({ routes: { "/p": "# P" }, variants: { "/p": [{ id: "control", agents: ["GPTBot"], source: "# V" }] } })).toThrow(
+    /"control" is reserved/
+  );
+});

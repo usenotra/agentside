@@ -66,4 +66,4 @@ Both serve the same URLs and headers, so you can convert static pages and keep r
 
 ## Benchmarks
 
-Agentside, agent-readable 0.5.0 and Dualmark 0.11 run through the same harness. Agent detection takes about 150 ns against about 300 ns for agent-readable and 530 ns for Dualmark. A cached markdown read takes about 2.1 µs, against about 2.5 µs for agent-readable and 38 µs for Dualmark. The full table and the harness are in the [benchmarks section of the README](https://github.com/usenotra/agentside#benchmarks).
+Agentside, agent-readable 0.5.0 and Dualmark 0.11 run through the same harness. Agent detection takes about 190 ns against about 340 ns for agent-readable and 550 ns for Dualmark. An Agentside cache hit takes about 2.0 µs, against about 2.1 µs for agent-readable and 37 µs for Dualmark, neither of which caches. The full table and the harness are in the [benchmarks section of the README](https://github.com/usenotra/agentside#benchmarks).
