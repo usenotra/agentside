@@ -91,6 +91,7 @@ By default the page is fetched from `siteUrl` at the requested path, so `/docs/s
 | --- | --- |
 | `siteUrl` | The origin to fetch pages from. Links in the twin resolve against the page at this origin. |
 | `selector` | The element to convert, which defaults to `<main>`, then `<article>`, then `<body>`. |
+| `excludeSelectors` | Elements to leave out, such as `.cookie-banner`, with the same rules as [`prerenderHtml`](/static-sites). |
 | `url` | Another page to fetch, as a string or a function of the render context. Relative URLs resolve against `siteUrl`. |
 | `origins` | More origins `url` and redirects may point at, such as an internal hostname. |
 | `headers` | Extra request headers, such as a token that lets the request past bot protection. |

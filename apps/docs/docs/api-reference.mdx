@@ -51,6 +51,7 @@ function remote(
 function fromHtml(options?: {
   siteUrl?: string;
   selector?: string;
+  excludeSelectors?: string[];
   url?: string | ((context: RenderContext) => string);
   origins?: string[];
   headers?: Record<string, string>;

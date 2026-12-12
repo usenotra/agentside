@@ -203,7 +203,11 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     if (page === null || page.html === null || page.html === undefined) return null;
     const path = page.url === undefined ? context.path : new URL(page.url).pathname;
     const siteUrl = source.siteUrl === undefined ? page.url : new URL(path, source.siteUrl).href;
-    const options = { ...(source.selector === undefined ? {} : { selector: source.selector }), ...(siteUrl === undefined ? {} : { siteUrl }) };
+    const options = {
+      ...(source.selector === undefined ? {} : { selector: source.selector }),
+      ...(source.excludeSelectors === undefined ? {} : { excludeSelectors: source.excludeSelectors }),
+      ...(siteUrl === undefined ? {} : { siteUrl }),
+    };
     const { html } = page;
     return yield* Effect.try({
       try: () => source.convert(html, options),

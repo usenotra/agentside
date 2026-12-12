@@ -101,6 +101,13 @@ describe("fromHtml()", () => {
     expect((await get({}, "/docs/guide.md")).body).toContain("Sale banner");
   });
 
+  test("excludeSelectors leaves elements out", async () => {
+    const routes = { "/docs/[...path]": fromHtml({ siteUrl: origin, excludeSelectors: [".promo"] }) };
+    const { body } = await get({ routes }, "/docs/guide.md");
+    expect(body).toContain("# Guide");
+    expect(body).not.toContain("Sale banner");
+  });
+
   test("a page that 404s has no twin, and an agent gets the HTML", async () => {
     expect((await get({}, "/docs/missing.md")).response.status).toBe(404);
     const { response, body } = await get({}, "/docs/missing", { "user-agent": GPTBOT });
