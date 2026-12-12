@@ -183,6 +183,18 @@ describe("fromHtml() origins", () => {
     expect(() => agentside({ routes: { "/a": fromHtml({ html: () => "<h1>A</h1>", siteUrl: "not a url" }) } })).toThrow(/not a URL/);
   });
 
+  test("a bare fromHtml() uses the config's siteUrl, and its own siteUrl wins", async () => {
+    const md = agentside({ siteUrl: origin, routes: { "/docs/[...path]": fromHtml(), "/x": fromHtml({ siteUrl: elsewhere("") }) } });
+    expect(await (await md.serve(new Request(elsewhere("/docs/guide.md")))).text()).toContain(`[other page](${origin}/docs/other)`);
+    expect(hits["/docs/guide"]).toBe(1);
+    expect(elsewhereHits).toBe(0);
+    await md.serve(new Request(`${origin}/x.md`));
+    expect(elsewhereHits).toBe(1);
+    expect(() => agentside({ siteUrl: "not a url", routes: { "/a": fromHtml() } })).toThrow(/not a URL/);
+    const internal = agentside({ siteUrl: "https://example.com", routes: { "/x": fromHtml({ origins: [origin], url: `${origin}/docs/guide` }) } });
+    expect(await (await internal.serve(new Request("https://example.com/x.md"))).text()).toContain("[other page](https://example.com/docs/other)");
+  });
+
   test("siteUrl pins the origin: a request's Host does not move the fetch", async () => {
     const md = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) } });
     const response = await md.serve(new Request(`${elsewhere("/docs/guide.md")}`));

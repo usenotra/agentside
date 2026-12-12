@@ -59,7 +59,7 @@ function fromHtml(options?: {
 }): HtmlSource;
 ```
 
-`fromHtml` converts a page's HTML to its twin. Unless `html` is given, it needs `siteUrl` or `origins` and only fetches from those origins. The fetch sends `Accept: text/html` and an `X-Agentside-Fetch` header, which `handle` passes straight to `next()`. See [HTML pages](/routes#html-pages).
+`fromHtml` converts a page's HTML to its twin. Its `siteUrl` defaults to the config's. Unless `html` is given, it needs a `siteUrl` or `origins` and only fetches from those origins. The fetch sends `Accept: text/html` and an `X-Agentside-Fetch` header, which `handle` passes straight to `next()`. See [HTML pages](/routes#html-pages).
 
 ## Variant
 

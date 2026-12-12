@@ -75,12 +75,11 @@ See [Error handling](/error-handling) for retries and timeouts.
 ```ts
 import { agentside, fromHtml } from "@usenotra/agentside";
 
-const siteUrl = "https://acme.dev";
-
 const twins = agentside({
+  siteUrl: "https://acme.dev",
   routes: {
-    "/docs/[...path]": fromHtml({ siteUrl }),
-    "/pricing": fromHtml({ siteUrl, selector: "main.content" }),
+    "/docs/[...path]": fromHtml(),
+    "/pricing": fromHtml({ selector: "main.content" }),
   },
 });
 ```
@@ -89,7 +88,7 @@ By default the page is fetched from `siteUrl` at the requested path, so `/docs/s
 
 | Option | Description |
 | --- | --- |
-| `siteUrl` | The origin to fetch pages from. Links in the twin resolve against the page at this origin. |
+| `siteUrl` | The origin to fetch pages from, which defaults to the config's `siteUrl`. Links in the twin resolve against the page at this origin. |
 | `selector` | The element to convert, which defaults to `<main>`, then `<article>`, then `<body>`. |
 | `excludeSelectors` | Elements to leave out, such as `.cookie-banner`, with the same rules as [`prerenderHtml`](/static-sites). |
 | `url` | Another page to fetch, as a string or a function of the render context. Relative URLs resolve against `siteUrl`. |
@@ -97,12 +96,12 @@ By default the page is fetched from `siteUrl` at the requested path, so `/docs/s
 | `headers` | Extra request headers, such as a token that lets the request past bot protection. |
 | `html` | A function of the render context that returns the HTML itself, for apps that can render a page in-process. Nothing is fetched and `siteUrl` is optional. |
 
-Pages are only fetched from `siteUrl` and `origins`, and `agentside()` throws when a `fromHtml()` source that fetches has neither. A request's URL comes from its `Host` header, which any client can set, so following it would let anyone point the fetch at another host. Redirects are followed by hand and each one is checked the same way. Without `siteUrl`, the request's origin is used, but only when it is listed in `origins`, which suits a site served on a few known domains.
+Pages are only fetched from `siteUrl` (the source's, or else the config's) and `origins`, and `agentside()` throws when a `fromHtml()` source that fetches has none of them. A request's URL comes from its `Host` header, which any client can set, so following it would let anyone point the fetch at another host. Redirects are followed by hand and each one is checked the same way. Without `siteUrl`, the request's origin is used, but only when it is listed in `origins`, which suits a site served on a few known domains.
 
 For an app that can render HTML without a network round trip, pass `html`:
 
 ```ts
-"/blog/[slug]": fromHtml({ html: ({ params }) => renderPostHtml(params.slug), siteUrl }),
+"/blog/[slug]": fromHtml({ html: ({ params }) => renderPostHtml(params.slug) }),
 ```
 
 ## Parameters

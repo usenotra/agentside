@@ -109,7 +109,8 @@ const checkHtmlSources = Effect.fn("Agentside.checkHtmlSources")(function* (conf
   ];
   for (const [pattern, source] of sources) {
     if (typeof source !== "object" || source._tag !== "html") continue;
-    const origins = [...(source.siteUrl === undefined ? [] : [source.siteUrl]), ...(source.origins ?? [])];
+    const siteUrl = source.siteUrl ?? config.siteUrl;
+    const origins = [...(siteUrl === undefined ? [] : [siteUrl]), ...(source.origins ?? [])];
     if (origins.length === 0 && !source.html) {
       return yield* new InvalidConfig({
         message: `route "${pattern}": fromHtml() needs a siteUrl (or origins) to fetch pages from, or an html function`,
@@ -160,13 +161,14 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   });
 
   const fetchPage = Effect.fn("Agentside.fetchPage")(function* (source: HtmlSource, context: RenderContext) {
+    const siteUrl = source.siteUrl ?? config.siteUrl;
     const trusted = new Set(
-      [source.siteUrl, ...(source.origins ?? [])].flatMap((origin) => (origin === undefined ? [] : [originOf(origin)]))
+      [siteUrl, ...(source.origins ?? [])].flatMap((origin) => (origin === undefined ? [] : [originOf(origin)]))
     );
     const target = source.url ?? context.path;
     let url = yield* Effect.try({
       try: () =>
-        new URL(typeof target === "string" ? target : target(context), source.siteUrl ?? new URL(context.request.url).origin).href,
+        new URL(typeof target === "string" ? target : target(context), siteUrl ?? new URL(context.request.url).origin).href,
       catch: (cause) => new RenderFailed({ path: context.path, cause }),
     });
     const init = Option.getOrUndefined(yield* Effect.serviceOption(FetchHttpClient.RequestInit));
@@ -202,7 +204,8 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     const page = source.html ? { html: yield* renderLocal(source.html, context), url: undefined } : yield* fetchPage(source, context);
     if (page === null || page.html === null || page.html === undefined) return null;
     const path = page.url === undefined ? context.path : new URL(page.url).pathname;
-    const siteUrl = source.siteUrl === undefined ? page.url : new URL(path, source.siteUrl).href;
+    const base = source.siteUrl ?? config.siteUrl;
+    const siteUrl = base === undefined ? page.url : new URL(path, base).href;
     const options = {
       ...(source.selector === undefined ? {} : { selector: source.selector }),
       ...(source.excludeSelectors === undefined ? {} : { excludeSelectors: source.excludeSelectors }),
