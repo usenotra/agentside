@@ -249,6 +249,109 @@ describe("the agents option", () => {
   });
 });
 
+describe("canonical links", () => {
+  test("a twin points to its HTML page as canonical, on .md and page URLs", async () => {
+    expect((await handle({}, get("/pricing.md"))).response.headers.get("link")).toBe('<https://example.com/pricing>; rel="canonical"');
+    expect((await handle({}, get("/index.md"))).response.headers.get("link")).toBe('<https://example.com/>; rel="canonical"');
+    expect((await handle({}, get("/pricing", { "user-agent": GPTBOT }))).response.headers.get("link")).toBe(
+      '<https://example.com/pricing>; rel="canonical"'
+    );
+  });
+
+  test("siteUrl overrides the request origin", async () => {
+    const { response } = await handle({ siteUrl: "https://acme.dev/" }, get("/pricing.md"));
+    expect(response.headers.get("link")).toBe('<https://acme.dev/pricing>; rel="canonical"');
+  });
+
+  test("errors have no canonical link", async () => {
+    expect((await handle({}, get("/blog/missing.md"))).response.headers.get("link")).toBeNull();
+    expect((await handle({}, get("/broken.md"))).response.headers.get("link")).toBeNull();
+  });
+});
+
+describe("llms.txt", () => {
+  const DESCRIBEDBY = '</llms.txt>; rel="describedby"; type="text/plain"';
+  const llmsRoutes: AgentsideConfig["routes"] = {
+    "/": "# Acme\n\nWe make anvils.",
+    "/pricing": "# Pricing\n\nPlans.",
+    "/docs/start": "Intro without a heading",
+    "/docs/gone": () => null,
+    "/docs/broken": () => {
+      throw new Error("CMS down");
+    },
+    "/admin": "# Admin",
+    "/blog/[slug]": ({ params }) => `# Post ${params.slug}`,
+  };
+  const config = (llms: AgentsideConfig["llms"], extra: Partial<AgentsideConfig> = {}): Partial<AgentsideConfig> => ({
+    routes: llmsRoutes,
+    ...(llms === undefined ? {} : { llms }),
+    skip: ["/admin"],
+    ...extra,
+  });
+
+  test("lists every page without params, titled by its first heading, with absolute .md URLs", async () => {
+    const errors: string[] = [];
+    const { response, body } = await handle(config({ title: "Acme", description: "Anvils" }, { onError: (_, path) => errors.push(path) }), get("/llms.txt"));
+    expect(response.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(body).toBe(
+      [
+        "# Acme",
+        "",
+        "> Anvils",
+        "",
+        "## Pages",
+        "",
+        "- [Acme](https://example.com/index.md)",
+        "- [Pricing](https://example.com/pricing.md)",
+        "",
+        "## Docs",
+        "",
+        "- [/docs/start](https://example.com/docs/start.md)",
+        "",
+      ].join("\n")
+    );
+    // Missing pages are left out quietly; failing ones are left out and reported. Skipped pages never appear.
+    expect(errors).toEqual(["/docs/broken"]);
+  });
+
+  test("paths can list pages of parameterised routes, and order sorts them", async () => {
+    const llms = { title: "Acme", paths: () => ["/blog/b", "/blog/a"], order: ["/blog/a"] };
+    const { body } = await handle(config(llms, { siteUrl: "https://acme.dev" }), get("/llms.txt"));
+    expect(body.indexOf("[Post a](https://acme.dev/blog/a.md)")).toBeGreaterThan(-1);
+    expect(body.indexOf("Post a")).toBeLessThan(body.indexOf("Post b"));
+  });
+
+  test("llms-full.txt has every page's markdown with its source URL", async () => {
+    const { body } = await handle(config({ title: "Acme", paths: ["/", "/pricing"] }), get("/llms-full.txt"));
+    expect(body).toBe("Source: https://example.com/\n\n# Acme\n\nWe make anvils.\n\n---\n\nSource: https://example.com/pricing\n\n# Pricing\n\nPlans.\n");
+  });
+
+  test("llms-full.txt follows order too", async () => {
+    const { body } = await handle(config({ title: "Acme", paths: ["/", "/pricing"], order: ["/pricing"] }), get("/llms-full.txt"));
+    expect(body.indexOf("# Pricing")).toBeLessThan(body.indexOf("# Acme"));
+  });
+
+  test("HEAD gets headers only", async () => {
+    const { response, body } = await handle(config({ title: "Acme" }), get("/llms.txt", {}, "HEAD"));
+    expect(response.status).toBe(200);
+    expect(body).toBe("");
+  });
+
+  test("with llms set, pages and twins link to llms.txt", async () => {
+    const html = await handle(config({ title: "Acme" }), get("/pricing", { accept: BROWSER_ACCEPT }));
+    expect(html.response.headers.get("link")).toBe(`</pricing.md>; rel="alternate"; type="text/markdown", ${DESCRIBEDBY}`);
+    const md = await handle(config({ title: "Acme" }), get("/pricing.md"));
+    expect(md.response.headers.get("link")).toBe(`<https://example.com/pricing>; rel="canonical", ${DESCRIBEDBY}`);
+  });
+
+  test("without llms, /llms.txt goes to the app and nothing links to it", async () => {
+    const { body } = await handle(config(undefined), get("/llms.txt"));
+    expect(body).toBe("<h1>html</h1>");
+    const md = await handle(config(false), get("/pricing.md"));
+    expect(md.response.headers.get("link")).not.toContain("llms.txt");
+  });
+});
+
 describe("serve", () => {
   test("serves the twin for any request, as an explicit markdown request", async () => {
     const md = agentside({ routes });

@@ -83,8 +83,23 @@ export interface AgentsideConfig {
   readonly linkHeader?: boolean;
   readonly normalize?: boolean;
   readonly accept?: "q-value" | "contains";
+  /**
+   * Origin for absolute URLs in canonical links and llms.txt, such as `"https://example.com"`. Defaults to the
+   * request's origin, which is wrong behind a proxy that rewrites the host.
+   */
+  readonly siteUrl?: string;
+  /** Serve `/llms.txt` and `/llms-full.txt` built from your routes, and link to them from every page. */
+  readonly llms?: RuntimeLlmsOptions | false;
   readonly onServe?: (event: ServeEvent) => void;
   readonly onError?: (error: unknown, path: string) => void;
+}
+
+export interface RuntimeLlmsOptions extends Omit<LlmsOptions, "siteUrl"> {
+  /**
+   * Page paths to list. Defaults to every route without parameters; pass paths (or a function returning them)
+   * to include pages of parameterised routes such as `/blog/[slug]`.
+   */
+  readonly paths?: readonly string[] | ((request: Request) => Awaitable<readonly string[]>);
 }
 
 export interface HtmlToMarkdownOptions {

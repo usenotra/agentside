@@ -32,6 +32,8 @@ function agentside(config: AgentsideConfig): {
 | `noindex` | `boolean` | unset | `X-Robots-Tag: noindex` on markdown responses. Unset: `handle` sends it on `.md` URLs but not on markdown it negotiates on the page URL, while `serve()` and `markdownResponse()` always send it, so pass `noindex: false` when you answer a negotiated request yourself with `markdownResponse()`. `true`: on every markdown response. `false`: never. |
 | `linkHeader` | `boolean` | `true` | Adds a `Link` header to HTML responses that have a twin. |
 | `normalize` | `boolean` | `true` | Replaces typographic Unicode with ASCII. |
+| `siteUrl` | `string` | the request's origin | Origin for canonical links and llms.txt URLs. Set it when a proxy rewrites the host. |
+| `llms` | `RuntimeLlmsOptions \| false` | | Serves `/llms.txt` and `/llms-full.txt` and links to them. `LlmsOptions` without `siteUrl`, plus `paths?: string[] \| (request) => Awaitable<string[]>`. See [llms.txt](/negotiation#llmstxt). |
 | `onServe` | `(event: ServeEvent) => void` | | Runs after every successful markdown response. |
 | `onError` | `(error: unknown, path: string) => void` | | Runs when a source fails. |
 
@@ -246,7 +248,10 @@ function llmsFullTxt(pages: readonly PrerenderedPage[], options?: { siteUrl?: st
 ### vercelRoutes
 
 ```ts
-function vercelRoutes(paths?: readonly string[], options?: { agents?: AgentsOptions | false }): {
+function vercelRoutes(
+  paths?: readonly string[],
+  options?: { agents?: AgentsOptions | false; siteUrl?: string; llms?: boolean }
+): {
   routes: Array<{
     src: string;
     dest?: string;
@@ -264,14 +269,20 @@ import { vercelRoutes } from "@usenotra/agentside/build";
 await Bun.write("vercel.json", JSON.stringify(vercelRoutes(), null, 2));
 ```
 
-Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension; with `paths` it covers only those pages. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent.
+Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension; with `paths` it covers only those pages. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent. Markdown responses carry a `rel="canonical"` link to their HTML page, root-relative unless you pass `options.siteUrl`. `options.llms: true` adds `</llms.txt>; rel="describedby"` to every page and twin, for sites that deploy an `llms.txt` such as the one `prerenderHtml` writes.
 
 `routes` can't be combined with `rewrites`, `redirects`, `headers`, `cleanUrls` or `trailingSlash` in the same `vercel.json`.
 
 ### applyVercelBuildOutput
 
 ```ts
-function applyVercelBuildOutput(options?: { outputDir?: string; paths?: readonly string[]; agents?: AgentsOptions | false }): Promise<void>;
+function applyVercelBuildOutput(options?: {
+  outputDir?: string;
+  paths?: readonly string[];
+  agents?: AgentsOptions | false;
+  siteUrl?: string;
+  llms?: boolean;
+}): Promise<void>;
 ```
 
 Reads `config.json` in `outputDir` (default `.vercel/output`), inserts the routes from `vercelRoutes(paths)` just before `{ "handle": "filesystem" }` and writes it back. Run it after a framework build that emits the Build Output API, such as `@astrojs/vercel`, SvelteKit's `adapter-vercel` or Nuxt's `vercel` preset.

@@ -57,3 +57,8 @@ export function llmsFullTxt(pages: readonly PrerenderedPage[], options: { readon
     .map((page) => `Source: ${base(options.siteUrl)}${page.path}\n\n${page.markdown.trim()}`)
     .join("\n\n---\n\n")}\n`;
 }
+
+/** The text of the first `# ` heading, which llms.txt uses as the page's link title. */
+export function markdownTitle(markdown: string): string | undefined {
+  return /^#[ \t]+(.+?)[ \t#]*$/m.exec(markdown)?.[1]?.trim() || undefined;
+}

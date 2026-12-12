@@ -227,12 +227,39 @@ describe("vercelRoutes", () => {
   test(".md URLs get noindex, rewritten page URLs don't, and both carry the control variant (0.4.5, 0.4.7)", () => {
     const { routes } = vercelRoutes();
     const headers = (route: (typeof routes)[number] | undefined): Record<string, string> => route?.headers ?? {};
-    const mdRoute = headers(routes.find((route) => route.src === "^/(.+)\\.md$"));
+    const mdRoute = headers(routes.find((route) => route.src === "^/(?!index\\.md$)(.+)\\.md$"));
     const rewrite = headers(routes.find((route) => "dest" in route));
     expect(mdRoute["X-Robots-Tag"]).toBe("noindex");
     expect(rewrite["X-Robots-Tag"]).toBeUndefined();
     expect(mdRoute["X-Agentside-Variant"]).toBe("control");
     expect(rewrite["X-Agentside-Variant"]).toBe("control");
+  });
+});
+
+describe("vercelRoutes links", () => {
+  const { routes } = vercelRoutes(undefined, { siteUrl: "https://example.com/", llms: true });
+  const linkFor = (src: string, dest?: string) =>
+    (routes.find((route) => route.src === src && (dest === undefined || ("dest" in route && route.dest === dest)))?.headers as Record<string, string> | undefined)?.["Link"];
+
+  test("markdown files and rewritten pages point back to their page as canonical", () => {
+    expect(linkFor("^/index\\.md$")).toStartWith('<https://example.com/>; rel="canonical"');
+    expect(linkFor("^/(?!index\\.md$)(.+)\\.md$")).toStartWith('<https://example.com/$1>; rel="canonical"');
+    expect(linkFor("^/$", "/index.md")).toStartWith('<https://example.com/>; rel="canonical"');
+    expect(linkFor("^/((?!.*\\.).*[^/])/?$", "/$1.md")).toStartWith('<https://example.com/$1>; rel="canonical"');
+  });
+
+  test("the generic .md route leaves /index.md to its own route", () => {
+    const generic = new RegExp("^/(?!index\\.md$)(.+)\\.md$");
+    expect(generic.test("/index.md")).toBe(false);
+    expect(generic.exec("/docs/start.md")?.[1]).toBe("docs/start");
+  });
+
+  test("llms: true adds a describedby link everywhere, and it is off by default", () => {
+    expect(linkFor("^/$")).toBe('</index.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"');
+    expect(linkFor("^/index\\.md$")).toEndWith('</llms.txt>; rel="describedby"; type="text/plain"');
+    const plain = vercelRoutes().routes.map((route) => (route.headers as Record<string, string>)["Link"] ?? "");
+    expect(plain.some((link) => link.includes("llms.txt"))).toBe(false);
+    expect(plain.some((link) => link.startsWith('</$1>; rel="canonical"'))).toBe(true);
   });
 });
 

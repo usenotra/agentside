@@ -92,7 +92,28 @@ Markdown responses carry these headers.
 | `X-Robots-Tag` | `noindex` on `.md` URLs, unless you set `noindex: false` (`vercelRoutes()` takes no config and always sets it). On markdown that `handle` negotiates on the page URL only with `noindex: true`, and never on `vercelRoutes()` rewrites. |
 | `X-Content-Type-Options` | `nosniff` |
 | `Retry-After` | `30`, only on a 503. |
+| `Link` | `<https://example.com/pricing>; rel="canonical"`, pointing at the HTML page, on 200 responses. With `llms` set, also `</llms.txt>; rel="describedby"; type="text/plain"`. The origin is the request's, or your `siteUrl`. |
 
 `HEAD` requests get the same status and headers with an empty body.
 
 `noindex` defaults to on for `.md` URLs, so search engines index your HTML page instead of a duplicate twin. A twin that `handle` negotiates on the page URL itself, through `Accept` or a known agent, gets no `noindex` by default: for AI search crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot that response is the page, and a crawler that honors the header could drop the page from its index. If the HTML page is `noindex` itself, set `noindex: true` so its twin matches on every URL. `vercelRoutes()` has no such option: its rewrites on the page URL never send `noindex`, so leave a `noindex` page out of its `paths`. HTML responses on a path with a route get `Vary: Accept, User-Agent` too, whether they come from step 4 or fall through after a negotiated request, so shared caches never hand a twin to a browser or a page to an agent. When a negotiated request has no twin, or the twin fails, it always falls back to the HTML page, even if `Accept` lists only `text/markdown`, so an agent never ends up with an error for a page that exists. When `Accept` rules HTML out, Agentside sets it to `text/html` on the request before calling `next()`, because frameworks such as TanStack Start refuse to render a page for a request that doesn't accept HTML. Only explicit `.md` URLs answer with a markdown 404 or 503.
+
+## llms.txt
+
+Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every HTML page and twin links to `/llms.txt` with `rel="describedby"`.
+
+```ts
+agentside({
+  routes,
+  siteUrl: "https://example.com",
+  llms: {
+    title: "Acme",
+    description: "We make anvils.",
+    sections: { "/legal": "Legal" },
+    // Defaults to every route without parameters; list pages of parameterised routes yourself.
+    paths: async () => ["/", "/pricing", ...(await listPosts()).map((post) => `/blog/${post.slug}`)],
+  },
+});
+```
+
+Each page is listed by its twin's first `#` heading, falling back to its path, and links to its `.md` URL. Pages whose twin is missing are left out, pages whose twin fails are left out and reported to `onError`, and pages under a `skip` prefix never appear. `title`, `description`, `sections`, `order` and `links` work as they do for [`prerenderHtml`](/static-sites). Both files are `text/plain` with your `cacheControl`, and their pages come from the same cache as the twins. Without `llms`, `/llms.txt` goes to your app as before.
