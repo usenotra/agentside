@@ -70,6 +70,21 @@ export function agentside(config: AgentsideConfig) {
   const llms = config.llms || null;
   const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
 
+  const defaultNotFound = (request: Request, path: string) =>
+    `# Not found\n\nNo markdown version of ${path} exists.\n${llms ? `\nEvery page with one is listed in [llms.txt](${origin(request)}/llms.txt).\n` : ""}`;
+
+  const notFoundBody = (request: Request, path: string) => {
+    const custom = config.notFound;
+    if (custom === undefined) return defaultNotFound(request, path);
+    if (typeof custom === "string") return custom;
+    try {
+      return custom({ path, request });
+    } catch (error) {
+      config.onError?.(error, path);
+      return defaultNotFound(request, path);
+    }
+  };
+
   const respond = Effect.fnUntraced(function* (
     request: Request,
     pathname: string,
@@ -105,9 +120,7 @@ export function agentside(config: AgentsideConfig) {
           }),
         onFailure: (error) =>
           Effect.sync(() => {
-            if (error._tag === "NotFound") {
-              return markdown(`# Not found\n\nNo markdown version of ${path} exists.\n`, config, 404);
-            }
+            if (error._tag === "NotFound") return markdown(request.method === "HEAD" || onPageUrl ? "" : notFoundBody(request, path), config, 404);
             config.onError?.(error, path);
             return markdown("# Temporarily unavailable\n\nTry again shortly.\n", config, 503, {
               "Retry-After": "30",
