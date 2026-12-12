@@ -145,10 +145,10 @@ interface ServeEvent {
 | `CONTROL` | `"control"` |
 | `TRACKING_PARAMS` | The query params left out of the cache key by default. |
 | `Interface`, `Match`, `Served` | The service shape and the types returned by `match` and `serve`. |
-| `prerender`, `prerenderHtml`, `applyVercelBuildOutput` | The Effect versions of the build helpers. |
+| `prerender`, `prerenderHtml`, `applyVercelBuildOutput`, `writeNetlifyEdgeFunction` | The Effect versions of the build helpers. |
 | Errors | `NotFound`, `RenderFailed`, `RemoteFailed`, `SourceTimeout`, `ServeError`, `InvalidConfig`, `FileFailed`, `PrerenderFailed` |
 
-`@usenotra/agentside/effect/build` exports the same `prerender`, `prerenderHtml` and `applyVercelBuildOutput` programs.
+`@usenotra/agentside/effect/build` exports the same `prerender`, `prerenderHtml`, `applyVercelBuildOutput` and `writeNetlifyEdgeFunction` programs.
 
 See [Effect API](/effect) for an example.
 
@@ -284,7 +284,7 @@ import { vercelRoutes } from "@usenotra/agentside/build";
 await Bun.write("vercel.json", JSON.stringify(vercelRoutes(), null, 2));
 ```
 
-Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension; with `paths` it covers only those pages. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent. Markdown responses carry a `rel="canonical"` link to their HTML page, root-relative unless you pass `options.siteUrl`. `options.llms: true` adds `</llms.txt>; rel="describedby"` to every page and twin, for sites that deploy an `llms.txt` such as the one `prerenderHtml` writes.
+Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension and every `.md` file; with `paths` it covers only those pages and their `.md` files. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent. Markdown responses carry a `rel="canonical"` link to their HTML page, root-relative unless you pass `options.siteUrl`. `options.llms: true` adds `</llms.txt>; rel="describedby"` to every page and twin, for sites that deploy an `llms.txt` such as the one `prerenderHtml` writes.
 
 `routes` can't be combined with `rewrites`, `redirects`, `headers`, `cleanUrls` or `trailingSlash` in the same `vercel.json`.
 
@@ -301,3 +301,31 @@ function applyVercelBuildOutput(options?: {
 ```
 
 Reads `config.json` in `outputDir` (default `.vercel/output`), inserts the routes from `vercelRoutes(paths)` just before `{ "handle": "filesystem" }` and writes it back. Run it after a framework build that emits the Build Output API, such as `@astrojs/vercel`, SvelteKit's `adapter-vercel` or Nuxt's `vercel` preset.
+
+### netlifyEdgeFunction
+
+```ts
+function netlifyEdgeFunction(
+  paths?: readonly string[],
+  options?: { agents?: AgentsOptions | false; siteUrl?: string; llms?: boolean }
+): string;
+```
+
+Returns the source of a Netlify Edge Function that negotiates static pages the way `vercelRoutes` does. It has no imports, so it runs on Netlify's Deno runtime as is. The default export is the handler and the `config` export routes it: `pattern` covers `/`, paths without a file extension and `.md` files, or only the given `paths` and their `.md` files, `method` is `["GET", "HEAD"]` and `onError` is `"bypass"`.
+
+Negotiated requests get the twin, fetched from the same site with an `X-Agentside-Twin` request header so the function passes that request straight through, with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent`, `X-Agentside-Variant: control` and a `rel="canonical"` link. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, only when the file exists. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent`. If the twin is missing, a negotiated request gets the HTML page with only `Vary`. Like `handle`, it reads `Accept` with the `contains` rule, so `text/markdown;q=0` doesn't ask for markdown, and a known agent gets markdown whatever its `Accept` says. `options` work as in `vercelRoutes`.
+
+### writeNetlifyEdgeFunction
+
+```ts
+function writeNetlifyEdgeFunction(options?: {
+  dir?: string;
+  name?: string;
+  paths?: readonly string[];
+  agents?: AgentsOptions | false;
+  siteUrl?: string;
+  llms?: boolean;
+}): Promise<string>;
+```
+
+Writes `netlifyEdgeFunction(paths, options)` to `<dir>/<name>.js` and returns the file path. `dir` defaults to `.netlify/v1/edge-functions`, which Netlify reads during the build without any `netlify.toml` entry, and `name` to `agentside`. The file is replaced on every run.

@@ -5,11 +5,13 @@ import * as Programs from "./prerender.js";
 import { describeError } from "./prerender.js";
 import { PrerenderFailed } from "./errors.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
+import * as Netlify from "./netlify.js";
 import * as Vercel from "./vercel.js";
 
 export { htmlToMarkdown } from "./html.js";
 export { llmsFullTxt, llmsTxt } from "./llms.js";
 export { vercelRoutes, type VercelRoutesOptions } from "./vercel.js";
+export { netlifyEdgeFunction, type NetlifyEdgeFunctionOptions, type WriteNetlifyEdgeFunctionOptions } from "./netlify.js";
 export type { PrerenderOptions, PrerenderResult } from "./types.js";
 
 function toError(error: { readonly _tag: string; readonly message?: string; readonly path?: string; readonly cause?: unknown }) {
@@ -36,4 +38,8 @@ export function applyVercelBuildOutput(
   options?: { readonly outputDir?: string; readonly paths?: readonly string[] } & Vercel.VercelRoutesOptions
 ): Promise<void> {
   return run(Vercel.applyVercelBuildOutput(options));
+}
+
+export function writeNetlifyEdgeFunction(options?: Netlify.WriteNetlifyEdgeFunctionOptions): Promise<string> {
+  return run(Netlify.writeNetlifyEdgeFunction(options));
 }

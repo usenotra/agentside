@@ -51,15 +51,18 @@ function caseInsensitive(source: string) {
   return out;
 }
 
-export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
+export function cdnAgentPattern(agents: AgentsOptions | false | undefined) {
   // Google-Extended and Applebot-Extended are robots.txt tokens, never sent as user agents.
-  const agentPattern =
-    options.agents === false
-      ? null
-      : createAgentDetector({
-          ...options.agents,
-          exclude: [...(options.agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
-        }).pattern;
+  return agents === false
+    ? null
+    : createAgentDetector({
+        ...agents,
+        exclude: [...(agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
+      }).pattern;
+}
+
+export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
+  const agentPattern = cdnAgentPattern(options.agents);
   const conditions = [
     {
       has: [{ type: "header", key: "accept", value: `.*${MARKDOWN_TYPE}.*` }],
@@ -84,8 +87,12 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   const nested = paths?.filter((path) => path !== "/").map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pagePattern = nested ? `(${nested.join("|")})` : "((?!.*\\.).*[^/])";
   const routes = [
-    { src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true },
-    { src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true },
+    ...(!paths || paths.includes("/") ? [{ src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true }] : []),
+    ...(!nested
+      ? [{ src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true }]
+      : nested.length > 0
+        ? [{ src: `^/(${nested.join("|")})\\.md$`, headers: markdownUrlAt("/$1"), continue: true }]
+        : []),
     ...(!paths || paths.includes("/")
       ? [
           {
