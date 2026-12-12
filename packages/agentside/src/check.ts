@@ -31,7 +31,12 @@ function mediaType(response: Fetched) {
 }
 
 function isHtmlDocument(body: string) {
-  return /^\s*(<!doctype html|<html[\s>])/i.test(body);
+  const start = body.replace(/^\uFEFF/, "").replace(/^(\s|<!--[\s\S]*?-->)*/, "");
+  return /^<(!doctype html|html|head|body)[\s>]/i.test(start);
+}
+
+function looksLikeHtml(body: string) {
+  return isHtmlDocument(body) || /<(title|meta|main|article|div|h1|p|a|section|header|nav)[\s>]/i.test(body);
 }
 
 function linkTargets(header: string | null, rel: string) {
@@ -108,6 +113,8 @@ function checkPage(
   if (!html.ok) checks.push(fail("html", `GET ${path} failed: ${html.error}`));
   else if (html.value.status !== 200 || mediaType(html.value) !== "text/html")
     checks.push(fail("html", `browsers should get HTML at ${path}, got ${describe(html.value)}`));
+  else if (!looksLikeHtml(html.value.body))
+    checks.push(fail("html", `browsers get a text/html response at ${path} whose body isn't HTML`));
   else {
     checks.push(pass("html", `browsers get HTML at ${path}`));
     const header = linkTargets(html.value.headers.get("link"), "alternate").some((target) => sameTarget(target, markdownPath, origin));
@@ -157,8 +164,9 @@ function checkPage(
   if (headings && html.ok && markdown.ok && html.value.status === 200 && isMarkdown(markdown.value)) {
     const page = readMeta(html.value.body).title;
     const twin = markdownTitle(markdown.value.body) ?? frontmatterTitle(markdown.value.body);
-    if (!twin) checks.push(warn("heading", `${markdownPath} has no # heading or frontmatter title`));
-    else if (page && page !== twin) checks.push(warn("heading", `HTML heading "${page}" differs from markdown heading "${twin}"`));
+    if (!page) checks.push(warn("heading", `HTML at ${path} has no <h1> or <title>`));
+    else if (!twin) checks.push(warn("heading", `${markdownPath} has no # heading or frontmatter title`));
+    else if (page !== twin) checks.push(warn("heading", `HTML heading "${page}" differs from markdown heading "${twin}"`));
     else checks.push(pass("heading", `headings match: "${twin}"`));
   }
 

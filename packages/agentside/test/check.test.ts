@@ -101,6 +101,45 @@ describe("check catches broken deployments", () => {
     expect(status(report, "markdown")).toBe("fail");
   });
 
+  test("markdown relabeled as text/html fails html", async () => {
+    const md = agentside({ routes });
+    const report = await check(
+      "https://acme.test/pricing",
+      via(async (request) => {
+        const response = await md.serve(request);
+        const headers = new Headers(response.headers);
+        headers.set("content-type", "text/html");
+        return new Response(response.body, { status: response.status, headers });
+      })
+    );
+    expect(status(report, "html")).toBe("fail");
+  });
+
+  test("an HTML document behind a leading comment on the .md URL fails markdown", async () => {
+    const handler = site();
+    const report = await check(
+      "https://acme.test/pricing",
+      via((request) =>
+        new URL(request.url).pathname.endsWith(".md")
+          ? new Response(`<!-- built -->\n<html><body><h1>Pricing</h1></body></html>`, { headers: { "Content-Type": "text/markdown" } })
+          : handler(request)
+      )
+    );
+    expect(status(report, "markdown")).toBe("fail");
+  });
+
+  test("a page without a heading or title warns instead of matching", async () => {
+    const md = agentside({ routes });
+    const report = await check(
+      "https://acme.test/pricing",
+      via((request) =>
+        md.handle(request, async () => new Response("<!doctype html><html><body><main><p>Hi</p></main></body></html>", { headers: { "Content-Type": "text/html" } }))
+      )
+    );
+    expect(status(report, "heading")).toBe("warn");
+    expect(report.pages[0]?.checks.find((result) => result.name === "heading")?.message).toContain("no <h1> or <title>");
+  });
+
   test("ignoring Accept: text/markdown fails accept", async () => {
     const handler = site();
     const report = await check(
@@ -214,6 +253,15 @@ describe("agentside check CLI", () => {
       spy.mockRestore();
     }
   }
+
+  test("rejects extra arguments with the usage exit code", async () => {
+    const spy = spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(await main(["check", `${good.url.origin}/pricing`, `${broken.url.origin}/pricing`])).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   test("exits 0 on a working site and 1 on a broken one", async () => {
     const ok = await run(["check", `${good.url.origin}/pricing`, "--json"]);

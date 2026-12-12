@@ -23,7 +23,7 @@ Options:
 function headers(values: readonly string[]) {
   const entries = values.map((value) => {
     const index = value.indexOf(":");
-    if (index <= 0) throw new Error(`agentside: invalid --header "${value}", expected "Name: value"`);
+    if (index <= 0 || value.slice(0, index).trim() === "") throw new Error(`agentside: invalid --header "${value}", expected "Name: value"`);
     return [value.slice(0, index).trim(), value.slice(index + 1).trim()] as const;
   });
   return Object.fromEntries(entries);
@@ -54,7 +54,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     },
   });
   const [command, url] = positionals;
-  if (values.help || command !== "check" || !url) {
+  if (values.help || command !== "check" || !url || positionals.length !== 2) {
     (values.help ? process.stdout : process.stderr).write(USAGE);
     return values.help ? 0 : 2;
   }
