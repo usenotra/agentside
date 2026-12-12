@@ -313,6 +313,42 @@ describe("canonical links", () => {
   });
 });
 
+describe("trailing slash twins", () => {
+  test("/x/.md and /x/index.md redirect to /x.md with the query, when /x is a route", async () => {
+    const slash = await handle({}, get("/pricing/.md?ref=a"));
+    expect(slash.response.status).toBe(308);
+    expect(slash.response.headers.get("location")).toBe("/pricing.md?ref=a");
+    expect((await handle({}, get("/pricing/index.md"))).response.headers.get("location")).toBe("/pricing.md");
+    expect((await handle({}, get("/.md"))).response.headers.get("location")).toBe("/index.md");
+    expect((await handle({}, get("/blog/index.md"))).body).toBe("# index");
+    expect((await handle({}, get("/nope/.md"))).body).toBe("<h1>html</h1>");
+  });
+
+  test("a negotiated request on /x/ gets the /x twin with /x as canonical", async () => {
+    const { response, body } = await handle({}, get("/pricing/", { accept: "text/markdown" }));
+    expect(body).toBe("# Pricing");
+    expect(response.headers.get("link")).toBe('<https://example.com/pricing>; rel="canonical"');
+  });
+});
+
+describe("cacheControl as a function", () => {
+  test("gets the path, status and variant of every markdown response, and undefined keeps the default", async () => {
+    const seen: string[] = [];
+    const config: Partial<AgentsideConfig> = {
+      variants: { "/pricing": [{ id: "short", agents: ["GPTBot"], source: "# Short" }] },
+      llms: { title: "Acme", paths: ["/pricing"] },
+      cacheControl: ({ path, status, variant }) => {
+        seen.push(`${path} ${status} ${variant}`);
+        return status === 200 ? `max-age=${path.length}` : undefined;
+      },
+    };
+    expect((await handle(config, get("/pricing", { "user-agent": GPTBOT }))).response.headers.get("cache-control")).toBe("max-age=8");
+    expect((await handle(config, get("/blog/missing.md"))).response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect((await handle(config, get("/llms.txt"))).response.headers.get("cache-control")).toBe("max-age=9");
+    expect(seen).toEqual(["/pricing 200 short", "/blog/missing 404 null", "/llms.txt 200 null"]);
+  });
+});
+
 describe("llms.txt", () => {
   const DESCRIBEDBY = '</llms.txt>; rel="describedby"; type="text/plain"';
   const llmsRoutes: AgentsideConfig["routes"] = {

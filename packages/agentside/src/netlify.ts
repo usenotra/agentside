@@ -73,6 +73,14 @@ function createHandler(settings: EdgeSettings) {
     const url = new URL(request.url);
     const { pathname } = url;
 
+    const slash = /^(.*?)\/+\.md$/.exec(pathname);
+    const index = slash ? null : /^(.+?)\/+index\.md$/.exec(pathname);
+    const indexParent = index?.[1] ?? "";
+    const target = slash ? slash[1] || "/" : index && pages && pages.has(indexParent) && !pages.has(`${indexParent}/index`) ? indexParent : null;
+    if (target !== null && (!pages || pages.has(target))) {
+      return new Response(null, { status: 308, headers: { Location: `${twinOf(target)}${url.search}` } });
+    }
+
     if (pathname.endsWith(".md") && pathname.length > 4) {
       const page = pathname === "/index.md" ? "/" : pathname.slice(0, -3);
       if (request.headers.has(TWIN_REQUEST) || (pages && !pages.has(page))) return undefined;
@@ -118,9 +126,9 @@ export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyE
   const nested = pages?.filter((page) => page !== "/").map((page) => escapeRegex(page.slice(1)));
   const root = !pages || pages.includes("/");
   const pattern = [
-    ...(root ? ["^/$"] : []),
+    ...(root ? ["^/$", "^/+\\.md$"] : []),
     ...(pages && root ? ["^/index\\.md$"] : []),
-    ...(!nested ? ["^/[^.]+$", "^/.+\\.md$"] : nested.length > 0 ? [`^/(${nested.join("|")})/?$`, `^/(${nested.join("|")})\\.md$`] : []),
+    ...(!nested ? ["^/[^.]+$", "^/.+\\.md$"] : nested.length > 0 ? [`^/(${nested.join("|")})/?$`, `^/(${nested.join("|")})(/+(index)?)?\\.md$`] : []),
   ];
   const config = { pattern, method: ["GET", "HEAD"], onError: "bypass" };
   return [

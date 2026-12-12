@@ -221,6 +221,7 @@ await Bun.write("vercel.json", JSON.stringify(vercelRoutes(pages.map((page) => p
 
 The generated routes:
 
+- redirect `/pricing/.md` to `/pricing.md` with a 308, and `/pricing/index.md` too when you pass `paths` that list `/pricing` but not `/pricing/index`,
 - rewrite `/` to `/index.md` and `/pricing` or `/pricing/` to `/pricing.md` when `Accept` contains `text/markdown` or the user agent matches a known AI agent,
 - set `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control` on every markdown response, and `X-Robots-Tag: noindex` only on direct `.md` requests, so AI search crawlers that get the twin on the page URL can still index the page,
 - add `Link: </pricing.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent` to the HTML page, so agents can find the twin and the CDN cache never hands a cached HTML page to an agent.
@@ -263,6 +264,7 @@ The function makes the same decisions as `vercelRoutes`, with the same `agents`,
 
 - `Accept` containing `text/markdown` or `text/x-markdown` without `q=0`, or a known AI agent user agent, gets the page's `.md` file on the page URL, with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent`, `X-Agentside-Variant: control` and a `rel="canonical"` link to the page,
 - direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`,
+- `/pricing/.md`, and `/pricing/index.md` when `/pricing` is in `paths`, get a 308 redirect to `/pricing.md` that keeps the query string,
 - HTML pages get `Link: </pricing.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent`.
 
 Without `paths` it covers `/`, every path without a file extension and every `.md` file. With `paths` it only runs on those pages and their `.md` files, so other `.md` files you deploy are left alone. When a page has no `.md` file, an agent gets the HTML page with `Vary: Accept, User-Agent` and no `Link`, the same fallback `handle` uses. Headers from `_headers` stay on the response, and the function adds to `Vary` and `Link` instead of replacing them. Markdown served on a page URL keeps the headers `_headers` sets for the `.md` file, and gets the canonical link (plus the `describedby` link with `llms: true`) instead of the alternate link.

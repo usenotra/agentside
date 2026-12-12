@@ -74,6 +74,12 @@ export interface ServeEvent {
   readonly durationMs: number;
 }
 
+export interface CacheControlContext {
+  readonly path: string;
+  readonly status: number;
+  readonly variant: string | null;
+}
+
 export interface AgentsideConfig {
   readonly routes: Readonly<Record<string, Source>>;
   readonly variants?: Readonly<Record<string, readonly Variant[]>>;
@@ -90,7 +96,7 @@ export interface AgentsideConfig {
     | false;
   readonly timeoutMs?: number;
   readonly retries?: number;
-  readonly cacheControl?: string;
+  readonly cacheControl?: string | ((context: CacheControlContext) => string | undefined);
   /**
    * `X-Robots-Tag: noindex` on markdown responses. Unset: only on `.md` URLs and `twins.serve()`, not on markdown
    * that `handle` negotiates on the page URL. `true`: on every markdown response, for pages whose HTML is noindex

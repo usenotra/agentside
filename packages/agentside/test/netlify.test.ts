@@ -220,6 +220,18 @@ describe("netlify edge function", () => {
   });
 });
 
+describe("netlify trailing slash twins", () => {
+  test("/x/.md and /x/index.md redirect to /x.md with the query, only for listed pages", async () => {
+    const slash = await get("paths", "/pricing/.md?ref=a");
+    expect(slash.status).toBe(308);
+    expect(slash.headers.get("location")).toBe("/pricing.md?ref=a");
+    expect((await get("paths", "/pricing/index.md")).headers.get("location")).toBe("/pricing.md");
+    expect((await get("all", "/docs/start/.md")).headers.get("location")).toBe("/docs/start.md");
+    expect((await get("all", "/.md")).headers.get("location")).toBe("/index.md");
+    expect((await get("paths", "/blog/.md")).status).not.toBe(308);
+  });
+});
+
 describe("netlify edge function without its config", () => {
   const direct = (name: string, path: string, headers: Record<string, string> = {}) =>
     modules.get(name)!.default(new Request(`https://acme.dev${path}`, { headers }), {
@@ -231,7 +243,6 @@ describe("netlify edge function without its config", () => {
     expect(await direct("paths", "/blog/", { "user-agent": BROWSER })).toBeUndefined();
     expect(await direct("all", "/style.css", { accept: "text/markdown", "user-agent": GPTBOT })).toBeUndefined();
     expect(await direct("all", "/docs/v1.2", { "user-agent": BROWSER })).toBeUndefined();
-    expect(await direct("all", "/.md")).toBeUndefined();
     expect(await direct("paths", "/blog.md")).toBeUndefined();
     expect((await direct("paths", "/pricing.md"))?.headers.get("x-robots-tag")).toBe("noindex");
   });

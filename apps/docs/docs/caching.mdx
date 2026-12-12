@@ -89,3 +89,15 @@ agentside({
   cacheControl: "public, max-age=300, stale-while-revalidate=3600",
 });
 ```
+
+Pass a function to pick the header per response. It gets `{ path, status, variant }`, where `path` is the page path (or `/llms.txt` and `/llms-full.txt`) and `variant` is the variant id on 200 twins and `null` otherwise. Return `undefined` to keep the default.
+
+```ts
+agentside({
+  routes,
+  cacheControl: ({ path, status }) => {
+    if (status !== 200) return "no-store";
+    if (path.startsWith("/blog/")) return "public, max-age=86400";
+  },
+});
+```

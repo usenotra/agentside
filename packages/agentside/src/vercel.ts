@@ -85,8 +85,19 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   const markdownAt = (page: string) => ({ ...markdownHeaders, Link: links(`<${origin}${page}>; rel="canonical"`) });
   const markdownUrlAt = (page: string) => ({ ...markdownAt(page), "X-Robots-Tag": "noindex" });
   const nested = paths?.filter((path) => path !== "/").map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const indexParents = paths
+    ?.filter((path) => path !== "/" && !paths.includes(`${path}/index`))
+    .map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pagePattern = nested ? `(${nested.join("|")})` : "((?!.*\\.).*[^/])";
+  const redirect = (src: string, location: string) => ({ src, status: 308, headers: { Location: location } });
   const routes = [
+    ...(!paths || paths.includes("/") ? [redirect("^/+\\.md$", "/index.md")] : []),
+    ...(!nested
+      ? [redirect("^/(.+?)/+\\.md$", "/$1.md")]
+      : nested.length > 0
+        ? [redirect(`^/(${nested.join("|")})/+\\.md$`, "/$1.md")]
+        : []),
+    ...(indexParents && indexParents.length > 0 ? [redirect(`^/(${indexParents.join("|")})/+index\\.md$`, "/$1.md")] : []),
     ...(!paths || paths.includes("/") ? [{ src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true }] : []),
     ...(!nested
       ? [{ src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true }]

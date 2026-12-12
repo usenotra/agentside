@@ -28,7 +28,7 @@ function agentside(config: AgentsideConfig): {
 | `cache` | `{ ttlMs?, capacity?, queryParams?, ignoreParams? } \| false` | `{ ttlMs: 300000, capacity: 1000, ignoreParams: TRACKING_PARAMS }` | In-memory cache settings. `queryParams` limits the query params in the cache key and in `searchParams` to the listed ones, and `ignoreParams` drops the listed ones. A trailing `*` matches a prefix. See [Caching](/caching#query-strings). |
 | `timeoutMs` | `number` | `5000` | Timeout for each source load, including retries. |
 | `retries` | `number` | `2` | Retries for remote and HTML sources on network errors and `408`, `429`, `500`, `502`, `503` and `504` responses. |
-| `cacheControl` | `string` | `"public, max-age=3600"` | `Cache-Control` for markdown responses. |
+| `cacheControl` | `string \| (context: CacheControlContext) => string \| undefined` | `"public, max-age=3600"` | `Cache-Control` for markdown responses, including 404s, 503s, `llms.txt` and `llms-full.txt`. A function picks the value per response, and `undefined` keeps the default. See [Caching](/caching#http-caching). |
 | `noindex` | `boolean` | unset | `X-Robots-Tag: noindex` on markdown responses. Unset: `handle` sends it on `.md` URLs but not on markdown it negotiates on the page URL, while `serve()` and `markdownResponse()` always send it, so pass `noindex: false` when you answer a negotiated request yourself with `markdownResponse()`. `true`: on every markdown response. `false`: never. |
 | `linkHeader` | `boolean` | `true` | Adds a `Link` header to HTML responses that have a twin. |
 | `normalize` | `boolean` | `true` | Replaces typographic Unicode with ASCII. |
@@ -107,6 +107,12 @@ interface RenderContext {
   readonly agent: Agent | null;
 }
 
+interface CacheControlContext {
+  readonly path: string;
+  readonly status: number;
+  readonly variant: string | null;
+}
+
 interface ServeEvent {
   readonly path: string;
   readonly variant: string;
@@ -126,7 +132,7 @@ interface ServeEvent {
 | `TRACKING_PARAMS` | `readonly string[]` | The query params left out of the cache key by default. See [Caching](/caching#query-strings). |
 | `createAgentDetector` | `(options?: AgentsOptions) => AgentDetector` | Builds a detector with extra or excluded agents. Returns `{ detect, agents, pattern }`. |
 | `negotiateFormat` | `(accept: string \| null \| undefined, mode?: "q-value" \| "contains") => Format \| null` | Picks markdown or HTML from an `Accept` header, or `null` when neither is acceptable. `mode` defaults to `"q-value"`. |
-| `toMarkdownPath` | `(pathname: string) => string` | Maps a page path to its twin URL, `/pricing` to `/pricing.md` and `/` to `/index.md`. |
+| `toMarkdownPath` | `(pathname: string) => string` | Maps a page path to its twin URL, `/pricing` and `/pricing/` to `/pricing.md` and `/` to `/index.md`. |
 | `estimateTokens` | `(text: string) => number` | The whitespace-based estimate sent as `X-Markdown-Tokens`. |
 | `normalizeUnicode` | `(text: string) => string` | The normalization applied when `normalize` is on. |
 
@@ -142,7 +148,7 @@ interface ServeEvent {
 | `layer(config)` | Provides `Agentside`, requires an `HttpClient`. |
 | `layerFetch(config)` | Provides `Agentside` with the fetch `HttpClient`. |
 | `make(config)` | The Effect program behind `agentside()`, returning `{ match, serve }`. Requires an `HttpClient`. |
-| `markdownResponse(body, config, status?, extra?, tokens?)` | Builds a markdown `Response` with Agentside's headers, including `X-Robots-Tag: noindex` unless `config.noindex` is `false`. |
+| `markdownResponse(body, config, status?, extra?, tokens?, context?)` | Builds a markdown `Response` with Agentside's headers, including `X-Robots-Tag: noindex` unless `config.noindex` is `false`. `context` is `{ path?, variant? }`, passed to a `cacheControl` function. |
 | `CONTROL` | `"control"` |
 | `TRACKING_PARAMS` | The query params left out of the cache key by default. |
 | `Interface`, `Match`, `Served` | The service shape and the types returned by `match` and `serve`. |
@@ -285,7 +291,7 @@ import { vercelRoutes } from "@usenotra/agentside/build";
 await Bun.write("vercel.json", JSON.stringify(vercelRoutes(), null, 2));
 ```
 
-Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension and every `.md` file; with `paths` it covers only those pages and their `.md` files. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent. Markdown responses carry a `rel="canonical"` link to their HTML page, root-relative unless you pass `options.siteUrl`. `options.llms: true` adds `</llms.txt>; rel="describedby"` to every page and twin, for sites that deploy an `llms.txt` such as the one `prerenderHtml` writes.
+Returns Vercel's `routes` array, which runs before the static file lookup. Requests with `Accept: text/markdown` or a known AI agent user agent are rewritten to the page's `.md` file with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent` and `X-Agentside-Variant: control`, the variant `handle` also sends on its 200 responses. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, which `vercelRoutes()` always sets because it takes no config, and the variant header even when the `.md` file is missing, since the route uses `continue: true`. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` plus `Vary: Accept, User-Agent`. Without `paths` it covers every path without a file extension and every `.md` file; with `paths` it covers only those pages and their `.md` files. `/pricing/.md` gets a 308 redirect to `/pricing.md`, and with `paths`, so does `/pricing/index.md` unless `/pricing/index` is listed too. `options.agents` takes the same [agent options](/negotiation#choosing-which-agents-get-markdown) as `agentside()`, so static and on-demand pages detect the same user agents. Google-Extended and Applebot-Extended are left out of the routes because they are robots.txt tokens that never appear in a user agent. Markdown responses carry a `rel="canonical"` link to their HTML page, root-relative unless you pass `options.siteUrl`. `options.llms: true` adds `</llms.txt>; rel="describedby"` to every page and twin, for sites that deploy an `llms.txt` such as the one `prerenderHtml` writes.
 
 `routes` can't be combined with `rewrites`, `redirects`, `headers`, `cleanUrls` or `trailingSlash` in the same `vercel.json`.
 
@@ -314,7 +320,7 @@ function netlifyEdgeFunction(
 
 Returns the source of a Netlify Edge Function that negotiates static pages the way `vercelRoutes` does. It has no imports, so it runs on Netlify's Deno runtime as is. The default export is the handler and the `config` export routes it: `pattern` covers `/`, paths without a file extension and `.md` files, or only the given `paths` and their `.md` files, `method` is `["GET", "HEAD"]` and `onError` is `"bypass"`.
 
-Negotiated requests get the twin, fetched from the same site with an `X-Agentside-Twin` request header so the function passes that request straight through, with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent`, `X-Agentside-Variant: control` and a `rel="canonical"` link. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, only when the file exists. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent`. If the twin is missing, a negotiated request gets the HTML page with only `Vary`. Like `handle`, it reads `Accept` with the `contains` rule, so `text/markdown;q=0` doesn't ask for markdown, and a known agent gets markdown whatever its `Accept` says. `options` work as in `vercelRoutes`.
+Negotiated requests get the twin, fetched from the same site with an `X-Agentside-Twin` request header so the function passes that request straight through, with `Content-Type: text/markdown; charset=utf-8`, `Vary: Accept, User-Agent`, `X-Agentside-Variant: control` and a `rel="canonical"` link. Direct `.md` requests get the same headers plus `X-Robots-Tag: noindex`, only when the file exists. HTML pages get `Link: </page.md>; rel="alternate"; type="text/markdown"` and `Vary: Accept, User-Agent`. If the twin is missing, a negotiated request gets the HTML page with only `Vary`. `/pricing/.md`, and `/pricing/index.md` when `/pricing` is in `paths`, get a 308 redirect to `/pricing.md` that keeps the query string. Like `handle`, it reads `Accept` with the `contains` rule, so `text/markdown;q=0` doesn't ask for markdown, and a known agent gets markdown whatever its `Accept` says. `options` work as in `vercelRoutes`.
 
 ### writeNetlifyEdgeFunction
 

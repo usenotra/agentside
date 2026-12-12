@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
-import { HTML_FETCH_HEADER, make, markdownResponse } from "./core.js";
+import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse } from "./core.js";
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
@@ -70,6 +70,19 @@ export function agentside(config: AgentsideConfig) {
   const llms = config.llms || null;
   const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
 
+  const twinRedirect = (pathname: string) => {
+    const slash = /^(.*?)\/+\.md$/.exec(pathname);
+    if (slash) {
+      const page = slash[1] ?? "";
+      return service.match(toPagePath(page)) ? toMarkdownPath(page) : null;
+    }
+    const index = /^(.+?)\/+index\.md$/.exec(pathname);
+    if (!index) return null;
+    const page = index[1] ?? "";
+    const own = `${page}/index`;
+    return service.match(own)?.pattern !== own && service.match(page) ? toMarkdownPath(page) : null;
+  };
+
   const defaultNotFound = (request: Request, path: string) =>
     `# Not found\n\nNo markdown version of ${path} exists.\n${llms ? `\nEvery page with one is listed in [llms.txt](${origin(request)}/llms.txt).\n` : ""}`;
 
@@ -97,8 +110,8 @@ export function agentside(config: AgentsideConfig) {
     // itself for AI search crawlers such as OAI-SearchBot, and a crawler that honors the header could drop the
     // page from its index, so it only gets noindex when the config asks for it explicitly with `noindex: true`.
     // The header is removed afterwards instead of copying the config, so getters on it keep working.
-    const markdown = (...args: Parameters<typeof markdownResponse>) => {
-      const response = markdownResponse(...args);
+    const markdown = (body: string, status: number, extra?: Record<string, string>, tokens?: number, variant: string | null = null) => {
+      const response = markdownResponse(body, config, status, extra, tokens, { path, variant });
       if (onPageUrl && config.noindex !== true) response.headers.delete("X-Robots-Tag");
       return response;
     };
@@ -109,20 +122,20 @@ export function agentside(config: AgentsideConfig) {
             config.onServe?.({ path, variant, agent, status: 200, cached, durationMs: performance.now() - started });
             return markdown(
               request.method === "HEAD" ? "" : body,
-              config,
               200,
               {
                 "X-Agentside-Variant": variant,
                 Link: [`<${origin(request)}${path}>; rel="canonical"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
               },
-              tokens
+              tokens,
+              variant
             );
           }),
         onFailure: (error) =>
           Effect.sync(() => {
-            if (error._tag === "NotFound") return markdown(request.method === "HEAD" || onPageUrl ? "" : notFoundBody(request, path), config, 404);
+            if (error._tag === "NotFound") return markdown(request.method === "HEAD" || onPageUrl ? "" : notFoundBody(request, path), 404);
             config.onError?.(error, path);
-            return markdown("# Temporarily unavailable\n\nTry again shortly.\n", config, 503, {
+            return markdown("# Temporarily unavailable\n\nTry again shortly.\n", 503, {
               "Retry-After": "30",
             });
           }),
@@ -172,7 +185,7 @@ export function agentside(config: AgentsideConfig) {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
         "X-Content-Type-Options": "nosniff",
-        "Cache-Control": config.cacheControl ?? "public, max-age=3600",
+        "Cache-Control": cacheControlFor(config, { path: full ? "/llms-full.txt" : "/llms.txt", status: 200, variant: null }),
       },
     });
   };
@@ -185,11 +198,16 @@ export function agentside(config: AgentsideConfig) {
       if (request.headers.has(HTML_FETCH_HEADER)) {
         return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
       }
-      const { pathname } = new URL(request.url);
+      const { pathname, search } = new URL(request.url);
       if (isSkipped(pathname)) return next();
 
       if (llms && (pathname === "/llms.txt" || pathname === "/llms-full.txt")) {
         return serveLlms(request, pathname === "/llms-full.txt", llms);
+      }
+
+      const canonicalTwin = twinRedirect(pathname);
+      if (canonicalTwin !== null) {
+        return new Response(null, { status: 308, headers: { Location: `${canonicalTwin}${search}` } });
       }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.
