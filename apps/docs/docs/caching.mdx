@@ -81,7 +81,7 @@ Apart from the query string, the request is not part of the cache key, so the fi
 
 ## HTTP caching
 
-The in-memory cache lives in one process. Markdown responses also carry `Cache-Control: public, max-age=3600` and `Vary: Accept, User-Agent` so a CDN can cache them safely. Change the header with `cacheControl`.
+The in-memory cache lives in one process. Markdown responses also carry `Cache-Control: public, max-age=3600` and `Vary: Accept, User-Agent` so a CDN can cache them safely. Change the header with `cacheControl`. Markdown 404 and 503 responses always get `Cache-Control: no-store`, so a page that gains a twin or recovers from an outage isn't stuck behind a cached error.
 
 ```ts
 agentside({

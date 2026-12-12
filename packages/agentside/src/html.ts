@@ -53,9 +53,13 @@ function isBlock(node: Node): node is Element {
   return node.tag !== "a" && hasBlockContent(node);
 }
 
+const SAFE_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
+
 function url(value: string | undefined, context: Context) {
   if (!value) return "";
   const trimmed = value.trim();
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed.replace(/[\u0000-\u0020]/g, ""))?.[1]?.toLowerCase();
+  if (scheme !== undefined && !SAFE_SCHEMES.has(`${scheme}:`)) return "";
   const absolute =
     context.siteUrl && !trimmed.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)
       ? new URL(trimmed, context.siteUrl).href
@@ -130,16 +134,18 @@ function inline(node: Node, context: Context): string {
       return codeSpan(collapse(textContent(node)));
     case "img": {
       const alt = collapse(node.attrs["alt"] ?? "").trim();
-      return alt ? `![${alt.replace(/[[\]]/g, "\\$&")}](${url(node.attrs["src"], context)})` : "";
+      if (!alt) return "";
+      const src = url(node.attrs["src"], context);
+      return src ? `![${alt.replace(/[[\]]/g, "\\$&")}](${src})` : collapse(alt);
     }
     case "a": {
       const inner = children();
       const text = inner.replace(/\s*\n\s*/g, " ").trim();
-      const href = node.attrs["href"];
+      const href = url(node.attrs["href"], context);
       if (!href || !text) return inner;
       const leading = /^\s/.test(inner) ? " " : "";
       const trailing = /\s$/.test(inner) ? " " : "";
-      return `${leading}[${text}](${url(href, context)})${trailing}`;
+      return `${leading}[${text}](${href})${trailing}`;
     }
     default:
       return isBlock(node) ? ` ${children()} ` : children();
@@ -273,13 +279,14 @@ function card(element: Element, context: Context) {
   if (heading) {
     const title = plain(heading);
     remove(heading);
-    return [`${"#".repeat(Number(heading.tag[1]))} [${title}](${href})`, ...blockTexts(element)];
+    return [`${"#".repeat(Number(heading.tag[1]))} ${href ? `[${title}](${href})` : title}`, ...blockTexts(element)];
   }
   const sections = blockTexts(element);
   const parts = sections.length > 1 ? sections : cardParts(element);
   const index = pickTitle(element, parts);
   const rest = parts.filter((_, position) => position !== index);
-  return [`[${parts[index] ?? ""}](${href})${rest.length > 0 ? `: ${rest.join(" ")}` : ""}`];
+  const title = parts[index] ?? "";
+  return [`${href ? `[${title}](${href})` : title}${rest.length > 0 ? `: ${rest.join(" ")}` : ""}`];
 }
 
 function list(element: Element, context: Context): string[] {
@@ -357,6 +364,11 @@ function blocks(element: Element, context: Context): string[] {
 const AGENT_ONLY = "data-ai-only";
 const OPAQUE = new Set(["script", "style", "noscript", "template", "svg", "iframe", "math", "textarea", "head"]);
 
+function isHidden(element: Element, excluded: (element: Element) => boolean) {
+  if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
+  return Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true";
+}
+
 function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
   if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
   if (Object.hasOwn(element.attrs, AGENT_ONLY)) return OPAQUE.has(element.tag);
@@ -365,13 +377,26 @@ function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
   return element.tag === "img" && !(element.attrs["alt"] ?? "").trim();
 }
 
+function label(element: Element) {
+  return collapse(element.attrs["aria-label"] ?? "").trim();
+}
+
 function prepare(element: Element, excluded: (element: Element) => boolean) {
-  element.children = element.children.filter((child) => child.type !== "element" || !shouldDrop(child, excluded));
+  element.children = element.children
+    .map((child): Node =>
+      child.type === "element" && child.tag === "svg" && label(child) && !isHidden(child, excluded)
+        ? { type: "text", text: ` ${label(child)} `, parent: element }
+        : child
+    )
+    .filter((child) => child.type !== "element" || !shouldDrop(child, excluded));
   for (const child of element.children) {
     if (child.type !== "element") continue;
     const content = child.attrs["data-ai-content"];
-    if (content === undefined) prepare(child, excluded);
-    else child.children = [{ type: "raw", markdown: content, parent: child }];
+    if (content !== undefined) child.children = [{ type: "raw", markdown: content, parent: child }];
+    else {
+      prepare(child, excluded);
+      if (HEADINGS.has(child.tag) && !textContent(child).trim() && label(child)) child.children = [{ type: "text", text: label(child), parent: child }];
+    }
   }
 }
 

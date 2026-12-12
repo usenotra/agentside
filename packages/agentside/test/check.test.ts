@@ -222,6 +222,29 @@ describe("check catches broken deployments", () => {
     expect(report.pages[0]?.checks.find((result) => result.name === "html")?.message).toContain("connection refused");
   });
 
+  test("same-origin redirects are followed, cross-origin ones fail without sending headers there", async () => {
+    const handler = site();
+    const leaked: string[] = [];
+    const report = await check("https://acme.test/pricing", {
+      headers: { "x-vercel-protection-bypass": "secret" },
+      fetch: async (input, init) => {
+        const url = new URL(input);
+        if (url.origin !== "https://acme.test") {
+          leaked.push(new Headers(init.headers).get("x-vercel-protection-bypass") ?? "");
+          return new Response("ok");
+        }
+        if (url.pathname === "/pricing.md") return new Response(null, { status: 301, headers: { Location: "/pricing-v2.md" } });
+        if (url.pathname === "/pricing-v2.md") return handler(new Request("https://acme.test/pricing.md", init));
+        if (url.pathname === "/llms.txt") return new Response(null, { status: 302, headers: { Location: "https://evil.test/llms.txt" } });
+        return handler(new Request(input, init));
+      },
+    });
+    expect(status(report, "markdown")).toBe("pass");
+    expect(status(report, "llms.txt")).toBe("warn");
+    expect(report.site.find((result) => result.name === "llms.txt")?.message).toContain("another origin");
+    expect(leaked).toEqual([]);
+  });
+
   test("paths: llms without an llms.txt fails", async () => {
     const report = await check("https://acme.test", { paths: "llms", ...via(site({ llms: false })) });
     expect(report.ok).toBe(false);

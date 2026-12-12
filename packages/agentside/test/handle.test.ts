@@ -221,7 +221,8 @@ describe("markdown response headers", () => {
     const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => immutable);
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("https://example.com/x");
-    expect(response.headers.get("link")).toContain("/pricing.md");
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+    expect(response.headers.get("link")).toBeNull();
   });
 });
 
@@ -398,6 +399,42 @@ describe("serve", () => {
     const response = await md.serve(get("/whatever", { accept: "text/html" }), "/pricing");
     expect(await response.text()).toBe("# Pricing");
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+});
+
+describe("edge cases", () => {
+  const catchAll: AgentsideConfig["routes"] = { "/[...path]": ({ params }) => `# ${params.path}`, "/feed.xml": "# Feed" };
+
+  test("a catch-all route never answers agents on assets or API paths, but exact routes still do", async () => {
+    for (const path of ["/logo.png", "/assets/app.js", "/api/users", "/_next/data/x"]) {
+      const { response, seen } = await handle({ routes: catchAll }, get(path, { "user-agent": GPTBOT }));
+      expect(response.headers.get("content-type")).toBe("text/html");
+      expect(response.headers.get("link")).toBeNull();
+      expect(seen).toHaveLength(1);
+    }
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/docs/v1.2", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/feed.xml", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/guide.md"))).response)).toBe(true);
+  });
+
+  test("404 and 503 twins are never cached, unlike the 200", async () => {
+    expect((await handle({}, get("/blog/missing.md"))).response.headers.get("cache-control")).toBe("no-store");
+    expect((await handle({}, get("/broken.md"))).response.headers.get("cache-control")).toBe("no-store");
+    expect((await handle({ cacheControl: "public, max-age=60" }, get("/pricing.md"))).response.headers.get("cache-control")).toBe("public, max-age=60");
+  });
+
+  test("the alternate link keeps the query string so it points at the same twin", async () => {
+    const { response } = await handle({}, get("/pricing?plan=team", { "user-agent": BROWSER_UA, accept: BROWSER_ACCEPT }));
+    expect(response.headers.get("link")).toContain("</pricing.md?plan=team>");
+  });
+
+  test("error and redirect pages get Vary but no alternate link, and Vary: * is left alone", async () => {
+    const md = agentside({ routes });
+    const failing = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => new Response("<h1>oops</h1>", { status: 500, headers: { "Content-Type": "text/html" } }));
+    expect(failing.headers.get("link")).toBeNull();
+    expect(failing.headers.get("vary")).toBe("Accept, User-Agent");
+    const star = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => new Response("<h1>x</h1>", { headers: { "Content-Type": "text/html", Vary: "*" } }));
+    expect(star.headers.get("vary")).toBe("*");
   });
 });
 

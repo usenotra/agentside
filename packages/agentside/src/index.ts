@@ -19,6 +19,9 @@ export type * from "./types.js";
 const SERVABLE_METHODS = new Set(["GET", "HEAD"]);
 const LLMS_CONCURRENCY = 16;
 const LLMS_LINK = '</llms.txt>; rel="describedby"; type="text/plain"';
+const NO_STORE = { "Cache-Control": "no-store" };
+const RESERVED = ["/api", "/_next"];
+const FILE_EXTENSION = /\.[a-z][a-z0-9]*$/i;
 const ACCEPTS_HTML = /(^|,)\s*(\*\/\*|text\/html)/i;
 
 function requestHtml(request: Request) {
@@ -41,6 +44,7 @@ function setHeaders(response: Response, headers: Record<string, string>) {
       const existing = response.headers.get(name);
       if (name === "Vary" && existing) {
         const tokens = existing.toLowerCase().split(",").map((token) => token.trim());
+        if (tokens.includes("*")) continue;
         const missing = value.split(", ").filter((token) => !tokens.includes(token.toLowerCase()));
         if (missing.length > 0) response.headers.set(name, `${existing}, ${missing.join(", ")}`);
       } else {
@@ -66,6 +70,9 @@ export function agentside(config: AgentsideConfig) {
 
   const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
+  const isReserved = (pathname: string) =>
+    (!pathname.endsWith(".md") && FILE_EXTENSION.test(pathname.slice(pathname.lastIndexOf("/") + 1))) ||
+    RESERVED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
   const llms = config.llms || null;
   const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
@@ -106,10 +113,11 @@ export function agentside(config: AgentsideConfig) {
         onFailure: (error) =>
           Effect.sync(() => {
             if (error._tag === "NotFound") {
-              return markdown(`# Not found\n\nNo markdown version of ${path} exists.\n`, config, 404);
+              return markdown(`# Not found\n\nNo markdown version of ${path} exists.\n`, config, 404, NO_STORE);
             }
             config.onError?.(error, path);
             return markdown("# Temporarily unavailable\n\nTry again shortly.\n", config, 503, {
+              ...NO_STORE,
               "Retry-After": "30",
             });
           }),
@@ -180,7 +188,9 @@ export function agentside(config: AgentsideConfig) {
       }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.
-      if (!service.match(toPagePath(pathname))) return next();
+      const matched = service.match(toPagePath(pathname));
+      if (!matched) return next();
+      if (matched.pattern.includes("[") && isReserved(pathname)) return next();
 
       if (pathname.endsWith(".md")) {
         return render(request, pathname, false);
@@ -207,8 +217,9 @@ export function agentside(config: AgentsideConfig) {
       if (config.linkHeader === false) {
         return setHeaders(response, { Vary: "Accept, User-Agent" });
       }
+      if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: [`<${toMarkdownPath(pathname)}${new URL(request.url).search}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },

@@ -5,14 +5,14 @@ sidebar:
   order: 4
 ---
 
-`handle(request, next)` decides between your HTML page and the markdown twin from the URL, the `Accept` header and the `User-Agent` header. Only `GET` and `HEAD` requests are considered. Paths under a `skip` prefix, and paths that match no route (your API, assets, `.md` files your app serves itself), go straight to `next()` with the request untouched.
+`handle(request, next)` decides between your HTML page and the markdown twin from the URL, the `Accept` header and the `User-Agent` header. Only `GET` and `HEAD` requests are considered. Paths under a `skip` prefix, and paths that match no route (your API, assets, `.md` files your app serves itself), go straight to `next()` with the request untouched. So do paths that only match a parameterized route such as `/[...path]` when they look like a file (`/logo.png`, `/app.js`) or sit under `/api` or `/_next`, so a catch-all route never answers an agent's request for an asset or an API with markdown. Exact routes such as `/feed.xml` still match.
 
 ## Decision order
 
 1. **The path ends in `.md` and matches a route.** The request is explicit, so Agentside serves the twin. A route that returns no twin gets a markdown 404 and a failing twin gets a markdown 503.
 2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known AI agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
 3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route.
-4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin.
+4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin. Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
 
 ```http
 HTTP/1.1 200 OK
@@ -87,7 +87,7 @@ Markdown responses carry these headers.
 | `Content-Type` | `text/markdown; charset=utf-8` |
 | `X-Agentside-Variant` | The variant id that was served, `control` by default. Only on 200 responses from `handle`; `vercelRoutes()` has no variants and sets `control` on every markdown response. |
 | `X-Markdown-Tokens` | A whitespace-based token estimate of the body. |
-| `Cache-Control` | `public, max-age=3600`, or your `cacheControl`. |
+| `Cache-Control` | `public, max-age=3600`, or your `cacheControl`. Markdown 404 and 503 responses get `no-store`, so a CDN never keeps serving a missing or failing twin. |
 | `Vary` | `Accept, User-Agent` |
 | `X-Robots-Tag` | `noindex` on `.md` URLs, unless you set `noindex: false` (`vercelRoutes()` takes no config and always sets it). On markdown that `handle` negotiates on the page URL only with `noindex: true`, and never on `vercelRoutes()` rewrites. |
 | `X-Content-Type-Options` | `nosniff` |

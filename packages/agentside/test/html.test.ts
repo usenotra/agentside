@@ -73,3 +73,13 @@ test("falls back to <article>, and a custom selector wins", () => {
 test("an unsupported selector throws instead of converting the wrong thing", () => {
   expect(() => htmlToMarkdown("<main></main>", { selector: "main > p" })).toThrow(/unsupported selector/);
 });
+
+test("unsafe link and image schemes are dropped while their text stays", () => {
+  const html = `<main><p><a href="javascript:alert(1)">run</a> <a href=" JaVa&#x09;script:x">tab</a> <a href="data:text/html,hi">data</a> <a href="mailto:a@b.co">mail</a> <img src="javascript:x" alt="logo"> <img src="data:image/png;base64,AA" alt="pixel"></p><a href="javascript:void(0)"><h3>Card</h3><p>Body</p></a></main>`;
+  expect(htmlToMarkdown(html)).toBe("run tab data [mail](mailto:a@b.co) logo pixel\n\n### Card\n\nBody\n");
+});
+
+test("aria-label names headings and icons whose visible text is hidden", () => {
+  const html = `<main><h2 aria-label="Ship faster"><span aria-hidden="true">S</span><span aria-hidden="true">hip</span></h2><table><tr><th>Feature</th><th>Us</th></tr><tr><td>SSO</td><td><svg aria-label="Yes"><path d=""/></svg></td></tr><tr><td>Logs</td><td><svg aria-label="No" aria-hidden="true"></svg></td></tr></table></main>`;
+  expect(htmlToMarkdown(html)).toBe("## Ship faster\n\n| Feature | Us |\n| --- | --- |\n| SSO | Yes |\n| Logs | |\n");
+});
