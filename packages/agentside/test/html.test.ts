@@ -37,7 +37,7 @@ test("React's <!-- --> markers don't split words, and links made of spans stay i
 });
 
 test("scripts, forms, buttons and decorative images are left out", () => {
-  const html = `<main><p>kept</p><script>track()</script><style>p{}</style><form><input><button>Go</button></form><img src="/d.png" alt=""></main>`;
+  const html = `<main><p>kept</p><script>track()</script><style>p{}</style><form><input></form><button>Go</button><img src="/d.png" alt=""></main>`;
   expect(htmlToMarkdown(html)).toBe("kept\n");
 });
 
