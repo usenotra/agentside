@@ -299,6 +299,8 @@ describe("llms.txt", () => {
         "",
         "> Anvils",
         "",
+        "Every page in one file: [llms-full.txt](https://example.com/llms-full.txt)",
+        "",
         "## Pages",
         "",
         "- [Acme](https://example.com/index.md)",
@@ -318,6 +320,11 @@ describe("llms.txt", () => {
     const { body } = await handle(config(llms, { siteUrl: "https://acme.dev" }), get("/llms.txt"));
     expect(body.indexOf("[Post a](https://acme.dev/blog/a.md)")).toBeGreaterThan(-1);
     expect(body.indexOf("Post a")).toBeLessThan(body.indexOf("Post b"));
+  });
+
+  test("full: false leaves the llms-full.txt link out", async () => {
+    const { body } = await handle(config({ title: "Acme", full: false }), get("/llms.txt"));
+    expect(body).not.toContain("llms-full.txt");
   });
 
   test("llms-full.txt has every page's markdown with its source URL", async () => {

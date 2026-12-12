@@ -152,7 +152,7 @@ export function agentside(config: AgentsideConfig) {
   const serveLlms = async (request: Request, full: boolean, options: NonNullable<typeof llms>) => {
     const pages = await llmsPages(request, options);
     const siteUrl = origin(request);
-    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, siteUrl });
+    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, full: options.full ?? true, siteUrl });
     return new Response(request.method === "HEAD" ? null : body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
