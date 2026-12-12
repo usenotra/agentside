@@ -1,0 +1,246 @@
+import { describe, expect, test } from "bun:test";
+
+import { agentside, type AgentsideConfig } from "../src/index.js";
+
+const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+const GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.4; +https://openai.com/gptbot)";
+const SEARCHBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)";
+const CLAUDE_CODE = "Claude-User (claude-code/2.1.3; +https://support.anthropic.com/)";
+
+const routes: AgentsideConfig["routes"] = {
+  "/": "# Home",
+  "/pricing": "# Pricing",
+  "/blog/[slug]": ({ params }) => (params.slug === "missing" ? null : `# ${params.slug}`),
+  "/broken": () => {
+    throw new Error("CMS down");
+  },
+};
+
+function get(path: string, headers: Record<string, string> = {}, method = "GET") {
+  return new Request(`https://example.com${path}`, { method, headers });
+}
+
+/** The app's own HTML response, recording what `next()` saw. */
+function app() {
+  const seen: Request[] = [];
+  return {
+    seen,
+    next: (request: Request) => async () => {
+      seen.push(request);
+      return new Response("<h1>html</h1>", { headers: { "Content-Type": "text/html" } });
+    },
+  };
+}
+
+async function handle(config: Partial<AgentsideConfig>, request: Request) {
+  const md = agentside({ routes, ...config });
+  const html = app();
+  const response = await md.handle(request, html.next(request));
+  return { response, body: await response.text(), seen: html.seen };
+}
+
+const isMarkdown = (response: Response) => response.headers.get("content-type")?.startsWith("text/markdown") ?? false;
+
+describe("which requests get markdown", () => {
+  test("a .md URL gets the twin", async () => {
+    const { response, body } = await handle({}, get("/pricing.md", { "user-agent": BROWSER_UA, accept: BROWSER_ACCEPT }));
+    expect(response.status).toBe(200);
+    expect(isMarkdown(response)).toBe(true);
+    expect(body).toBe("# Pricing");
+  });
+
+  test("/index.md is the home page", async () => {
+    const { body } = await handle({}, get("/index.md"));
+    expect(body).toBe("# Home");
+  });
+
+  test("Accept: text/markdown gets the twin on the page URL", async () => {
+    const { response, body } = await handle({}, get("/pricing", { accept: "text/markdown" }));
+    expect(isMarkdown(response)).toBe(true);
+    expect(body).toBe("# Pricing");
+  });
+
+  test("Accept: text/x-markdown counts as markdown", async () => {
+    const { response } = await handle({}, get("/pricing", { accept: "text/x-markdown" }));
+    expect(isMarkdown(response)).toBe(true);
+  });
+
+  test("a known agent gets the twin on the page URL even when it asks for HTML", async () => {
+    const { response } = await handle({}, get("/pricing", { "user-agent": GPTBOT, accept: BROWSER_ACCEPT }));
+    expect(isMarkdown(response)).toBe(true);
+  });
+
+  test("Claude Code gets the twin", async () => {
+    const { response } = await handle({}, get("/pricing", { "user-agent": CLAUDE_CODE, accept: "*/*" }));
+    expect(isMarkdown(response)).toBe(true);
+  });
+
+  test("a parameterised route renders with its params", async () => {
+    const { body } = await handle({}, get("/blog/hello.md"));
+    expect(body).toBe("# hello");
+  });
+
+  test("a browser gets HTML with a Link header to the twin", async () => {
+    const { response, body } = await handle({}, get("/pricing", { "user-agent": BROWSER_UA, accept: BROWSER_ACCEPT }));
+    expect(body).toBe("<h1>html</h1>");
+    expect(response.headers.get("link")).toBe('</pricing.md>; rel="alternate"; type="text/markdown"');
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+  });
+
+  test("linkHeader: false leaves the Link header off but keeps Vary", async () => {
+    const { response } = await handle({ linkHeader: false }, get("/pricing", { accept: BROWSER_ACCEPT }));
+    expect(response.headers.get("link")).toBeNull();
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+  });
+
+  test("Accept that rules out HTML and markdown gets a 406 on a route", async () => {
+    const { response } = await handle({}, get("/pricing", { accept: "application/json" }));
+    expect(response.status).toBe(406);
+  });
+
+  test("text/markdown;q=0 gets HTML", async () => {
+    const { body } = await handle({}, get("/pricing", { accept: "text/html, text/markdown;q=0" }));
+    expect(body).toBe("<h1>html</h1>");
+  });
+});
+
+describe("what never gets touched", () => {
+  test("paths without a route go straight to next(), untouched (0.4.2, 0.4.3)", async () => {
+    for (const path of ["/api/users", "/missing.md", "/logo.png"]) {
+      const request = get(path, { "user-agent": GPTBOT, accept: "application/json" });
+      const { response, seen } = await handle({}, request);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("link")).toBeNull();
+      expect(response.headers.get("vary")).toBeNull();
+      expect(seen[0]?.headers.get("accept")).toBe("application/json");
+    }
+  });
+
+  test("skip prefixes go to next(), for agents and nested .md URLs too", async () => {
+    expect((await handle({ skip: ["/blog"] }, get("/blog/hello.md"))).body).toBe("<h1>html</h1>");
+    expect((await handle({ skip: ["/pricing"] }, get("/pricing", { "user-agent": GPTBOT }))).body).toBe("<h1>html</h1>");
+  });
+
+  test("non-GET methods go to next()", async () => {
+    const { body } = await handle({}, get("/pricing", { accept: "text/markdown" }, "POST"));
+    expect(body).toBe("<h1>html</h1>");
+  });
+
+  test("HEAD gets the headers without a body", async () => {
+    const { response, body } = await handle({}, get("/pricing.md", {}, "HEAD"));
+    expect(response.status).toBe(200);
+    expect(isMarkdown(response)).toBe(true);
+    expect(body).toBe("");
+  });
+});
+
+describe("failures never break a page", () => {
+  test("an agent asking for a page whose twin throws gets the HTML page", async () => {
+    const { response, body } = await handle({}, get("/broken", { "user-agent": GPTBOT }));
+    expect(response.status).toBe(200);
+    expect(body).toBe("<h1>html</h1>");
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+  });
+
+  test("an agent asking for a page without a twin gets the HTML page", async () => {
+    const { body } = await handle({}, get("/blog/missing", { accept: "text/markdown" }));
+    expect(body).toBe("<h1>html</h1>");
+  });
+
+  test("the fallback asks next() for HTML when Accept ruled it out", async () => {
+    const { seen } = await handle({}, get("/blog/missing", { accept: "text/markdown" }));
+    expect(seen[0]?.headers.get("accept")).toBe("text/html");
+  });
+
+  test("a .md URL whose twin throws gets a 503 with Retry-After, and onError hears about it", async () => {
+    const errors: string[] = [];
+    const { response } = await handle({ onError: (_, path) => errors.push(path) }, get("/broken.md"));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("30");
+    expect(errors).toEqual(["/broken"]);
+  });
+
+  test("a .md URL without a twin gets a markdown 404", async () => {
+    const { response } = await handle({}, get("/blog/missing.md"));
+    expect(response.status).toBe(404);
+    expect(isMarkdown(response)).toBe(true);
+  });
+});
+
+describe("markdown response headers", () => {
+  test("a .md URL carries noindex, Vary, tokens and the variant", async () => {
+    const { response } = await handle({}, get("/pricing.md"));
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+    expect(response.headers.get("x-agentside-variant")).toBe("control");
+    expect(Number(response.headers.get("x-markdown-tokens"))).toBeGreaterThan(0);
+  });
+
+  test("a twin served on the page URL has no noindex, so AI search keeps the page (0.4.5)", async () => {
+    const { response } = await handle({}, get("/pricing", { "user-agent": SEARCHBOT }));
+    expect(isMarkdown(response)).toBe(true);
+    expect(response.headers.get("x-robots-tag")).toBeNull();
+  });
+
+  test("noindex: true puts noindex on the page URL too", async () => {
+    const { response } = await handle({ noindex: true }, get("/pricing", { "user-agent": SEARCHBOT }));
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+
+  test("noindex: false leaves it off .md URLs", async () => {
+    const { response } = await handle({ noindex: false }, get("/pricing.md"));
+    expect(response.headers.get("x-robots-tag")).toBeNull();
+  });
+
+  test("Vary merges with the app's own Vary instead of replacing it", async () => {
+    const md = agentside({ routes });
+    const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () =>
+      new Response("<h1>html</h1>", { headers: { Vary: "Cookie" } })
+    );
+    expect(response.headers.get("vary")).toBe("Cookie, Accept, User-Agent");
+  });
+
+  test("immutable app responses still get the headers", async () => {
+    const md = agentside({ routes });
+    const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () => Response.redirect("https://example.com/x", 302));
+    expect(response.headers.get("link")).toContain("/pricing.md");
+  });
+});
+
+describe("the agents option", () => {
+  test("include adds an agent, such as curl", async () => {
+    const { response } = await handle({ agents: { include: ["curl/"] } }, get("/pricing", { "user-agent": "curl/8.7.1", accept: "*/*" }));
+    expect(isMarkdown(response)).toBe(true);
+  });
+
+  test("curl is not an agent by default", async () => {
+    const { body } = await handle({}, get("/pricing", { "user-agent": "curl/8.7.1", accept: "*/*" }));
+    expect(body).toBe("<h1>html</h1>");
+  });
+
+  test("exclude removes an agent", async () => {
+    const { body } = await handle({ agents: { exclude: ["GPTBot"] } }, get("/pricing", { "user-agent": GPTBOT }));
+    expect(body).toBe("<h1>html</h1>");
+  });
+
+  test("agents: false turns user agent detection off but keeps Accept and .md", async () => {
+    const off = { agents: false } as const;
+    expect((await handle(off, get("/pricing", { "user-agent": GPTBOT }))).body).toBe("<h1>html</h1>");
+    expect((await handle(off, get("/pricing", { accept: "text/markdown" }))).body).toBe("# Pricing");
+    expect((await handle(off, get("/pricing.md"))).body).toBe("# Pricing");
+  });
+});
+
+describe("serve", () => {
+  test("serves the twin for any request, as an explicit markdown request", async () => {
+    const md = agentside({ routes });
+    const response = await md.serve(get("/whatever", { accept: "text/html" }), "/pricing");
+    expect(await response.text()).toBe("# Pricing");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+  });
+});
+
+test("an invalid route pattern fails at startup", () => {
+  expect(() => agentside({ routes: { pricing: "# x" } })).toThrow(/must start with "\/"/);
+});

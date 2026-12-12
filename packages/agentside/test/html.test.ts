@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+
+import { htmlToMarkdown } from "../src/build.js";
+
+test("converts <main>, leaving out nav, footer and hidden or ignored elements", () => {
+  const html = `<html><body><nav>menu</nav><main>
+    <h1>Title</h1>
+    <p>Hello <a href="/x">link</a> and <img src="/a.png" alt="pic"></p>
+    <div data-ai-ignore>secret</div><div hidden>hidden</div><span aria-hidden="true">decoration</span>
+    <div data-ai-content="**Chart:** revenue up 20%"><canvas></canvas></div>
+  </main><footer>foot</footer></body></html>`;
+  expect(htmlToMarkdown(html, { siteUrl: "https://example.com" })).toBe(
+    "# Title\n\nHello [link](https://example.com/x) and ![pic](https://example.com/a.png)\n\n**Chart:** revenue up 20%\n"
+  );
+});
+
+test("links stay relative without siteUrl", () => {
+  expect(htmlToMarkdown(`<main><a href="/x">x</a></main>`)).toBe("[x](/x)\n");
+});
+
+test("tables become GFM tables and <dl> becomes term/definition pairs", () => {
+  const html = `<main>
+    <table><thead><tr><th>Plan</th><th>Price</th></tr></thead><tbody><tr><td>Starter</td><td>$29</td></tr></tbody></table>
+    <dl><dt>Term</dt><dd>Def</dd></dl>
+  </main>`;
+  expect(htmlToMarkdown(html)).toBe("| Plan | Price |\n| --- | --- |\n| Starter | $29 |\n\n- **Term**: Def\n");
+});
+
+test("a link wrapping a heading becomes a heading link, and code blocks keep lines and language", () => {
+  const html = `<main><a href="/card"><h3>Card title</h3><p>Card text</p></a><pre><code class="language-ts">const a = 1;\nconst b = 2;</code></pre></main>`;
+  expect(htmlToMarkdown(html)).toBe("### [Card title](/card)\n\nCard text\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n");
+});
+
+test("React's <!-- --> markers don't split words, and links made of spans stay inline (0.4.1)", () => {
+  const html = `<main><p>Hello <!-- -->world<!-- -->!</p><p><a href="/u"><span>@user</span><span> on X</span></a> says hi</p></main>`;
+  expect(htmlToMarkdown(html)).toBe("Hello world!\n\n[@user on X](/u) says hi\n");
+});
+
+test("scripts, forms, buttons and decorative images are left out", () => {
+  const html = `<main><p>kept</p><script>track()</script><style>p{}</style><form><input><button>Go</button></form><img src="/d.png" alt=""></main>`;
+  expect(htmlToMarkdown(html)).toBe("kept\n");
+});
+
+test("falls back to <article>, and a custom selector wins", () => {
+  expect(htmlToMarkdown(`<body><article><h2>Only article</h2></article></body>`)).toBe("## Only article\n");
+  expect(htmlToMarkdown(`<body><div class="content"><p>sel</p></div><p>other</p></body>`, { selector: ".content" })).toBe("sel\n");
+});
+
+test("an unsupported selector throws instead of converting the wrong thing", () => {
+  expect(() => htmlToMarkdown("<main></main>", { selector: "main > p" })).toThrow(/unsupported selector/);
+});
