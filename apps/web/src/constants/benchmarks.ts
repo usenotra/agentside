@@ -2,7 +2,7 @@ import type { BenchmarkRow, BenchmarkVendor } from "../types/landing";
 
 export const BENCHMARK_VENDORS: readonly BenchmarkVendor[] = [
   { label: "Agentside", logo: "/logo.svg" },
-  { label: "agent-readable by Gauge", logo: "/gauge.svg" },
+  { label: "agent-readable by Gauge", logo: "/gauge.png" },
   { label: "Dualmark by Dodo Payments", logo: "/dodo-payments.svg" },
 ];
 
