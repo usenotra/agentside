@@ -120,7 +120,7 @@ export function agentside(config: AgentsideConfig) {
           }),
         onFailure: (error) =>
           Effect.sync(() => {
-            if (error._tag === "NotFound") return markdown(request.method === "HEAD" ? "" : notFoundBody(request, path), config, 404);
+            if (error._tag === "NotFound") return markdown(request.method === "HEAD" || onPageUrl ? "" : notFoundBody(request, path), config, 404);
             config.onError?.(error, path);
             return markdown("# Temporarily unavailable\n\nTry again shortly.\n", config, 503, {
               "Retry-After": "30",

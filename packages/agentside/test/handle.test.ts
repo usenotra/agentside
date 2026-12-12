@@ -179,6 +179,19 @@ describe("failures never break a page", () => {
     expect(fixed.body).toBe("# Gone\n");
     const perPath = await handle({ notFound: ({ path }) => `# No twin for ${path}\n` }, get("/blog/missing.md"));
     expect(perPath.body).toBe("# No twin for /blog/missing\n");
+    const head = await handle({ notFound: "# Gone\n" }, get("/blog/missing.md", {}, "HEAD"));
+    expect(head.response.status).toBe(404);
+    expect(head.body).toBe("");
+  });
+
+  test("notFound only runs for explicit .md requests, not negotiated ones that fall back to HTML", async () => {
+    const calls: string[] = [];
+    const { response } = await handle(
+      { notFound: ({ path }) => (calls.push(path), "# Gone\n") },
+      get("/blog/missing", { accept: "text/markdown" })
+    );
+    expect(response.headers.get("content-type")).toBe("text/html");
+    expect(calls).toEqual([]);
   });
 
   test("the default 404 points agents at llms.txt when it is served", async () => {
