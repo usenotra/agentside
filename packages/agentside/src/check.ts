@@ -12,6 +12,7 @@ const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/
 const DEFAULT_AGENT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.2; +https://openai.com/gptbot)";
 const PAGE_CONCURRENCY = 4;
 const MAX_REDIRECTS = 5;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const DEFAULT_LIMIT = 20;
 const DEFAULT_TIMEOUT_MS = 10_000;
 
@@ -193,7 +194,7 @@ export const check = Effect.fn("Agentside.check")(function* (url: string, option
         for (let hop = 0; ; hop++) {
           const response = await fetcher(target, { headers: { ...options.headers, ...headers }, redirect: "manual", signal });
           const location = response.headers.get("location");
-          if (response.status < 300 || response.status >= 400 || !location) {
+          if (!REDIRECTS.has(response.status) || !location) {
             return { status: response.status, headers: response.headers, body: await response.text() };
           }
           await response.body?.cancel();

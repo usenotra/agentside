@@ -66,6 +66,14 @@ class Key implements Equal.Equal {
   }
 }
 
+export function queryFilter(config: AgentsideConfig) {
+  const cacheConfig = config.cache || undefined;
+  const isIgnored = compileParamNames(cacheConfig?.ignoreParams ?? TRACKING_PARAMS);
+  const isAllowed = cacheConfig?.queryParams ? compileParamNames(cacheConfig.queryParams) : () => true;
+  return (searchParams: URLSearchParams) =>
+    new URLSearchParams([...searchParams].filter(([name]) => isAllowed(name) && !isIgnored(name)));
+}
+
 function compileParamNames(names: readonly string[]) {
   const exact = new Set(names.filter((name) => !name.endsWith("*")));
   const prefixes = names.filter((name) => name.endsWith("*")).map((name) => name.slice(0, -1));
@@ -275,11 +283,9 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return { body, tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
   });
 
-  const cacheConfig = config.cache || undefined;
-  const isIgnored = compileParamNames(cacheConfig?.ignoreParams ?? TRACKING_PARAMS);
-  const isAllowed = cacheConfig?.queryParams ? compileParamNames(cacheConfig.queryParams) : () => true;
+  const keptParams = queryFilter(config);
   const cacheParams = (searchParams: URLSearchParams) => {
-    const kept = new URLSearchParams([...searchParams].filter(([name]) => isAllowed(name) && !isIgnored(name)));
+    const kept = keptParams(searchParams);
     kept.sort();
     return kept;
   };

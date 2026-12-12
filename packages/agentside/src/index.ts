@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import { createAgentDetector, detectAgent } from "./agents.js";
-import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse } from "./core.js";
+import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse, queryFilter } from "./core.js";
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
@@ -21,7 +21,8 @@ const LLMS_CONCURRENCY = 16;
 const LLMS_LINK = '</llms.txt>; rel="describedby"; type="text/plain"';
 const NO_STORE = { "Cache-Control": "no-store" };
 const RESERVED = ["/api", "/_next"];
-const FILE_EXTENSION = /\.[a-z][a-z0-9]*$/i;
+const ASSET_EXTENSION =
+  /\.(avif|bmp|css|csv|cjs|eot|gif|gz|ico|jpe?g|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|rss|svg|tiff?|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?|xml|zip)$/i;
 const ACCEPTS_HTML = /(^|,)\s*(\*\/\*|text\/html)/i;
 
 function requestHtml(request: Request) {
@@ -71,8 +72,13 @@ export function agentside(config: AgentsideConfig) {
   const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
   const isReserved = (pathname: string) =>
-    (!pathname.endsWith(".md") && FILE_EXTENSION.test(pathname.slice(pathname.lastIndexOf("/") + 1))) ||
-    RESERVED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+    !pathname.endsWith(".md") &&
+    (ASSET_EXTENSION.test(pathname) || RESERVED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)));
+  const linkParams = queryFilter(config);
+  const linkSearch = (request: Request) => {
+    const search = linkParams(new URL(request.url).searchParams).toString();
+    return search ? `?${search}` : "";
+  };
   const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
   const llms = config.llms || null;
   const origin = (request: Request) => (config.siteUrl ?? new URL(request.url).origin).replace(/\/+$/, "");
@@ -252,7 +258,7 @@ export function agentside(config: AgentsideConfig) {
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname)}${new URL(request.url).search}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: [`<${toMarkdownPath(pathname)}${linkSearch(request)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },

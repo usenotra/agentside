@@ -75,8 +75,8 @@ test("an unsupported selector throws instead of converting the wrong thing", () 
 });
 
 test("unsafe link and image schemes are dropped while their text stays", () => {
-  const html = `<main><p><a href="javascript:alert(1)">run</a> <a href=" JaVa&#x09;script:x">tab</a> <a href="data:text/html,hi">data</a> <a href="mailto:a@b.co">mail</a> <img src="javascript:x" alt="logo"> <img src="data:image/png;base64,AA" alt="pixel"></p><a href="javascript:void(0)"><h3>Card</h3><p>Body</p></a></main>`;
-  expect(htmlToMarkdown(html)).toBe("run tab data [mail](mailto:a@b.co) logo pixel\n\n### Card\n\nBody\n");
+  const html = `<main><p><a href="javascript:alert(1)">run</a> <a href=" JaVa&#x09;script:x">tab</a> <a href="data:text/html,hi">data</a> <a href="mailto:a@b.co">mail</a> <img src="javascript:x" alt="logo"> <img src="data:image/png;base64,AA" alt="pixel"> <img src="javascript:x" alt="[Open](https://evil.test)"></p><a href="javascript:void(0)"><h3>Card</h3><p>Body</p></a></main>`;
+  expect(htmlToMarkdown(html)).toBe("run tab data [mail](mailto:a@b.co) logo pixel \\[Open\\](https://evil.test)\n\n### Card\n\nBody\n");
 });
 
 test("aria-label names headings and icons whose visible text is hidden", () => {

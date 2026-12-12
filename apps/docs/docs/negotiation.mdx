@@ -5,14 +5,14 @@ sidebar:
   order: 4
 ---
 
-`handle(request, next)` decides between your HTML page and the markdown twin from the URL, the `Accept` header and the `User-Agent` header. Only `GET` and `HEAD` requests are considered. Paths under a `skip` prefix, and paths that match no route (your API, assets, `.md` files your app serves itself), go straight to `next()` with the request untouched. So do paths that only match a parameterized route such as `/[...path]` when they look like a file (`/logo.png`, `/app.js`) or sit under `/api` or `/_next`, so a catch-all route never answers an agent's request for an asset or an API with markdown. Exact routes such as `/feed.xml` still match.
+`handle(request, next)` decides between your HTML page and the markdown twin from the URL, the `Accept` header and the `User-Agent` header. Only `GET` and `HEAD` requests are considered. Paths under a `skip` prefix, and paths that match no route (your API, assets, `.md` files your app serves itself), go straight to `next()` with the request untouched. So do paths that only match a parameterized route such as `/[...path]` when they end in a common asset extension (`/logo.png`, `/app.js`, `/feed.xml`) or sit under `/api` or `/_next`, except for their `.md` URLs, so a catch-all route never answers an agent's request for an asset or an API with markdown. Exact routes such as `/feed.xml` still match, and so do slugs with a dot such as `/blog/my.post`.
 
 ## Decision order
 
 1. **The path ends in `.md` and matches a route.** The request is explicit, so Agentside serves the twin. A route that returns no twin gets a markdown 404 and a failing twin gets a markdown 503.
 2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known AI agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
 3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route.
-4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin. Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
+4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin, minus the params the cache ignores (`utm_*`, `gclid` and the rest of `TRACKING_PARAMS`, or your `cache` settings). Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
 
 ```http
 HTTP/1.1 200 OK
@@ -96,7 +96,7 @@ Markdown responses carry these headers.
 | `X-Robots-Tag` | `noindex` on `.md` URLs, unless you set `noindex: false` (`vercelRoutes()` takes no config and always sets it). On markdown that `handle` negotiates on the page URL only with `noindex: true`, and never on `vercelRoutes()` rewrites. |
 | `X-Content-Type-Options` | `nosniff` |
 | `Retry-After` | `30`, only on a 503. |
-| `Link` | `<https://example.com/pricing>; rel="canonical"`, pointing at the HTML page, on 200 responses. With `llms` set, also `</llms.txt>; rel="describedby"; type="text/plain"`, which HTML pages get too unless `linkHeader` is `false`. The origin is the request's, or your `siteUrl`. |
+| `Link` | `<https://example.com/pricing>; rel="canonical"`, pointing at the HTML page, on 200 responses. With `llms` set, also `</llms.txt>; rel="describedby"; type="text/plain"`, which `2xx` and `304` HTML pages get too unless `linkHeader` is `false`. The origin is the request's, or your `siteUrl`. |
 
 `HEAD` requests get the same status and headers with an empty body.
 
@@ -104,7 +104,7 @@ Markdown responses carry these headers.
 
 ## llms.txt
 
-Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every twin and HTML page links to `/llms.txt` with `rel="describedby"`. With `linkHeader: false`, HTML pages get no `Link` header at all, so only twins carry the link.
+Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every twin and every `2xx` or `304` HTML page links to `/llms.txt` with `rel="describedby"`. With `linkHeader: false`, HTML pages get no `Link` header at all, so only twins carry the link.
 
 ```ts
 agentside({

@@ -136,7 +136,8 @@ function inline(node: Node, context: Context): string {
       const alt = collapse(node.attrs["alt"] ?? "").trim();
       if (!alt) return "";
       const src = url(node.attrs["src"], context);
-      return src ? `![${alt.replace(/[[\]]/g, "\\$&")}](${src})` : collapse(alt);
+      const escaped = alt.replace(/[[\]]/g, "\\$&");
+      return src ? `![${escaped}](${src})` : escaped;
     }
     case "a": {
       const inner = children();

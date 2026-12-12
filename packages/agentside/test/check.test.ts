@@ -245,6 +245,23 @@ describe("check catches broken deployments", () => {
     expect(leaked).toEqual([]);
   });
 
+  test("redirect loops stop after five hops and 300 responses are not followed", async () => {
+    const handler = site();
+    let hops = 0;
+    const report = await check("https://acme.test/pricing", {
+      fetch: async (input, init) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith(".md")) hops++;
+        if (url.pathname.endsWith(".md")) return new Response(null, { status: 302, headers: { Location: `/loop${Math.random()}.md` } });
+        if (url.pathname === "/llms.txt") return new Response("# Choices", { status: 300, headers: { Location: "/elsewhere.txt" } });
+        return handler(new Request(input, init));
+      },
+    });
+    expect(report.pages[0]?.checks.find((result) => result.name === "markdown")?.message).toContain("more than 5 redirects");
+    expect(hops).toBe(6);
+    expect(report.site.find((result) => result.name === "llms.txt")?.message).toContain("300");
+  });
+
   test("paths: llms without an llms.txt fails", async () => {
     const report = await check("https://acme.test", { paths: "llms", ...via(site({ llms: false })) });
     expect(report.ok).toBe(false);

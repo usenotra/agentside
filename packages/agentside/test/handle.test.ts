@@ -493,6 +493,8 @@ describe("edge cases", () => {
       expect(seen).toHaveLength(1);
     }
     expect(isMarkdown((await handle({ routes: catchAll }, get("/docs/v1.2", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/blog/my.post", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/api/docs.md"))).response)).toBe(true);
     expect(isMarkdown((await handle({ routes: catchAll }, get("/feed.xml", { "user-agent": GPTBOT }))).response)).toBe(true);
     expect(isMarkdown((await handle({ routes: catchAll }, get("/guide.md"))).response)).toBe(true);
   });
@@ -504,7 +506,7 @@ describe("edge cases", () => {
   });
 
   test("the alternate link keeps the query string so it points at the same twin", async () => {
-    const { response } = await handle({}, get("/pricing?plan=team", { "user-agent": BROWSER_UA, accept: BROWSER_ACCEPT }));
+    const { response } = await handle({}, get("/pricing?plan=team&utm_source=x&gclid=1", { "user-agent": BROWSER_UA, accept: BROWSER_ACCEPT }));
     expect(response.headers.get("link")).toContain("</pricing.md?plan=team>");
   });
 
