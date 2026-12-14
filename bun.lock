@@ -41,7 +41,7 @@
     },
     "packages/agentside": {
       "name": "@usenotra/agentside",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "bin": {
         "agentside": "./dist/bin.js",
       },

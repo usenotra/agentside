@@ -2,6 +2,7 @@ import type { Format } from "./types.js";
 
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 const MARKDOWN_TYPES = new Set(["text/markdown", "text/x-markdown"]);
+const HTML_FIRST = /^text\/html(?:,|$)/i;
 export const MARKDOWN_ACCEPTED = /text\/(?:x-)?markdown(?!\s*;[^,]*\bq\s*=\s*0(?:\.0*)?\s*(?:[,;]|$))/i;
 
 export function negotiateFormat(
@@ -10,6 +11,7 @@ export function negotiateFormat(
 ): Format | null {
   if (!accept) return "html";
   if (mode === "contains" && MARKDOWN_ACCEPTED.test(accept)) return "markdown";
+  if (HTML_FIRST.test(accept)) return "html";
   if (!/markdown/i.test(accept) && !accept.includes("q=")) {
     return /html|\*\/\*|text\/\*/i.test(accept) ? "html" : null;
   }
