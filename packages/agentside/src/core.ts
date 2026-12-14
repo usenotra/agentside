@@ -35,7 +35,10 @@ interface ParamRoute {
   readonly regex: RegExp;
   readonly keys: readonly string[];
   readonly source: Source;
+  readonly prefix: string | null;
 }
+
+const NO_PARAMS: Record<string, string> = Object.freeze({});
 
 export interface Match {
   readonly pattern: string;
@@ -93,8 +96,12 @@ function usesQuery(source: Source) {
 
 function compileParamRoute(pattern: string, source: Source): ParamRoute {
   const keys: string[] = [];
-  const body = pattern
-    .split("/")
+  const segments = pattern.split("/");
+  const last = segments.at(-1) ?? "";
+  const prefix = /^\[[^.\]][^\]]*\]$/.test(last) && !segments.slice(0, -1).join("/").includes("[")
+    ? pattern.slice(0, pattern.length - last.length)
+    : null;
+  const body = segments
     .map((segment) => {
       const param = /^\[(\.\.\.)?([^\]]+)\]$/.exec(segment);
       if (!param) return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -102,7 +109,31 @@ function compileParamRoute(pattern: string, source: Source): ParamRoute {
       return param[1] ? "(.+)" : "([^/]+)";
     })
     .join("/");
-  return { pattern, regex: new RegExp(`^${body}$`), keys, source };
+  return { pattern, regex: new RegExp(`^${body}$`), keys, source, prefix };
+}
+
+function matchParamRoute(route: ParamRoute, path: string): Record<string, string> | null | undefined {
+  const { prefix } = route;
+  if (prefix !== null) {
+    if (path.length <= prefix.length || !path.startsWith(prefix) || path.includes("/", prefix.length)) return undefined;
+    const raw = path.slice(prefix.length);
+    try {
+      return { [route.keys[0] ?? ""]: raw.includes("%") ? decodeURIComponent(raw) : raw };
+    } catch {
+      return null;
+    }
+  }
+  const result = route.regex.exec(path);
+  if (!result) return undefined;
+  const values: Record<string, string> = {};
+  try {
+    route.keys.forEach((key, index) => {
+      values[key] = decodeURIComponent(result[index + 1] ?? "");
+    });
+  } catch {
+    return null;
+  }
+  return values;
 }
 
 function matchesAgent(variant: Variant, agent: Agent | null) {
@@ -344,18 +375,11 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const match = (path: string): Match | null => {
     const source = exact.get(path);
-    if (source !== undefined) return { pattern: path, params: {}, source };
+    if (source !== undefined) return { pattern: path, params: NO_PARAMS, source };
     for (const route of params) {
-      const result = route.regex.exec(path);
-      if (!result) continue;
-      const values: Record<string, string> = {};
-      try {
-        route.keys.forEach((key, index) => {
-          values[key] = decodeURIComponent(result[index + 1] ?? "");
-        });
-      } catch {
-        return null;
-      }
+      const values = matchParamRoute(route, path);
+      if (values === undefined) continue;
+      if (values === null) return null;
       return { pattern: route.pattern, params: values, source: route.source };
     }
     return null;

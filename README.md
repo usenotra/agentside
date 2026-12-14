@@ -54,13 +54,13 @@ Coming from Gauge's agent-readable instead? See [Migrating from agent-readable](
 
 | Scenario | Dualmark | agent-readable | Agentside |
 | --- | --- | --- | --- |
-| Agent detection, browser user agent | 601 ns | 330 ns | 179 ns |
-| Agent detection, AI bot user agent | 538 ns | 301 ns | 173 ns |
-| Accept negotiation, browser header | 434 ns | 369 ns | 218 ns |
-| Unicode normalisation, 5 KB of markdown | 21.4 µs | not supported | 2.7 µs |
-| Browser request that gets HTML | 1.83 µs | 2.33 µs | 1.68 µs |
-| Agent request, route 200 of 200 | 37.1 µs | 2.09 µs | 1.98 µs (11.4 µs without cache) |
-| `.md` request on a parameterised route | 37.1 µs | 1.87 µs | 1.58 µs (11.0 µs without cache) |
+| Agent detection, browser user agent | 590 ns | 333 ns | 182 ns |
+| Agent detection, AI bot user agent | 534 ns | 305 ns | 171 ns |
+| Accept negotiation, browser header | 435 ns | 379 ns | 2.7 ns |
+| Unicode normalisation, 5 KB of markdown | 21.8 µs | not supported | 1.23 µs |
+| Browser request that gets HTML | 1.83 µs | 2.36 µs | 1.42 µs |
+| Agent request, route 200 of 200 | 38.6 µs | 2.07 µs | 1.99 µs (10.1 µs without cache) |
+| `.md` request on a parameterised route | 37.1 µs | 1.95 µs | 1.49 µs (9.6 µs without cache) |
 
 The detection rows give every iteration a different user agent, the real one plus a counter suffix that matches no pattern, so no library can reuse a result from a repeated input.
 

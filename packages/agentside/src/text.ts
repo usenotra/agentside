@@ -12,24 +12,30 @@ const REPLACEMENTS: Record<string, string> = {
   "₸": "KZT ", "₦": "NGN ", "₱": "PHP ", "฿": "THB ",
 };
 
-const escapeChar = (char: string) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-const PATTERN = new RegExp(
-  `[${Object.keys(REPLACEMENTS).map(escapeChar).join("")}]|\\uD835[\\uDDD4-\\uDE07\\uDFEC-\\uDFF5]`,
-  "g"
-);
-const FAST_CHECK = /[^\x00-\x7F]/;
+const BY_CODE = new Map(Object.entries(REPLACEMENTS).map(([char, mapped]) => [char.charCodeAt(0), mapped]));
+const CANDIDATE = /[^\x00-\x9f]/g;
 
-function replace(char: string) {
-  const mapped = REPLACEMENTS[char];
-  if (mapped !== undefined) return mapped;
-  const code = char.codePointAt(0) ?? 0;
-  if (code >= 0x1d7ec) return String.fromCharCode(code - 0x1d7ec + 48);
-  if (code >= 0x1d5ee) return String.fromCharCode(code - 0x1d5ee + 97);
-  return String.fromCharCode(code - 0x1d5d4 + 65);
+function mathLetter(low: number): string | undefined {
+  if (low >= 0xdfec && low <= 0xdff5) return String.fromCharCode(low - 0xdfec + 48);
+  if (low >= 0xddee && low <= 0xde07) return String.fromCharCode(low - 0xddee + 97);
+  if (low >= 0xddd4 && low <= 0xdded) return String.fromCharCode(low - 0xddd4 + 65);
+  return undefined;
 }
 
 export function normalizeUnicode(text: string): string {
-  return FAST_CHECK.test(text) ? text.replace(PATTERN, replace) : text;
+  let out = "";
+  let last = 0;
+  CANDIDATE.lastIndex = 0;
+  while (CANDIDATE.test(text)) {
+    const i = CANDIDATE.lastIndex - 1;
+    const c = text.charCodeAt(i);
+    const mapped = c === 0xd835 ? mathLetter(text.charCodeAt(i + 1)) : BY_CODE.get(c);
+    if (mapped === undefined) continue;
+    out += text.slice(last, i) + mapped;
+    last = c === 0xd835 ? i + 2 : i + 1;
+    CANDIDATE.lastIndex = last;
+  }
+  return last === 0 ? text : out + text.slice(last);
 }
 
 export function estimateTokens(text: string): number {
