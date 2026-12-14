@@ -23,6 +23,42 @@ const AGENTS: readonly (readonly [userAgent: string, name: string, purpose: stri
   ["Ai2Bot-Dolma (+https://allenai.org)", "Ai2Bot", "training"],
 ];
 
+const LEGACY_TOKENS: readonly (readonly [token: string, name: string])[] = [
+  ["ChatGPT-User", "ChatGPT-User"],
+  ["OAI-SearchBot", "OAI-SearchBot"],
+  ["GPTBot", "GPTBot"],
+  ["Claude-User", "Claude-User"],
+  ["Claude-SearchBot", "Claude-SearchBot"],
+  ["ClaudeBot", "ClaudeBot"],
+  ["Claude-Web", "Claude-Web"],
+  ["anthropic-ai", "Anthropic-ai"],
+  ["Perplexity-User", "Perplexity-User"],
+  ["PerplexityBot", "PerplexityBot"],
+  ["MistralAI-User", "MistralAI-User"],
+  ["Google-Extended", "Google-Extended"],
+  ["GoogleOther", "GoogleOther"],
+  ["Applebot-Extended", "Applebot-Extended"],
+  ["meta-externalagent", "Meta-ExternalAgent"],
+  ["meta-externalfetcher", "Meta-ExternalFetcher"],
+  ["DuckAssistBot", "DuckAssistBot"],
+  ["YouBot", "YouBot"],
+  ["cohere-ai", "cohere-ai"],
+  ["Amazonbot", "Amazonbot"],
+  ["Bytespider", "Bytespider"],
+  ["CCBot", "CCBot"],
+  ["Diffbot", "Diffbot"],
+  ["ImagesiftBot", "ImagesiftBot"],
+  ["Omgilibot", "Omgilibot"],
+];
+
+const LEGACY_CASES = LEGACY_TOKENS.flatMap(([token, name]) => [
+  [token, name],
+  [`${token}/1.0`, name],
+  [`Mozilla/5.0 (compatible; ${token})`, name],
+  [`Mozilla/5.0 (compatible; ${token}/1.0)`, name],
+  [token.toLowerCase(), name],
+]);
+
 const NOT_AGENTS = [
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
@@ -41,6 +77,26 @@ describe("detectAgent", () => {
 
   test.each(NOT_AGENTS)("%s → null", (userAgent) => {
     expect(detectAgent(userAgent)).toBeNull();
+  });
+
+  test.each([
+    ["Claude-User/1.0", "Claude-User"],
+    ["Claude-SearchBot", "Claude-SearchBot"],
+    ["Mozilla/5.0 (compatible; anthropic-ai)", "Anthropic-ai"],
+    ["GPTBot", "GPTBot"],
+    ["PerplexityBot", "PerplexityBot"],
+    ["OAI-SearchBot", "OAI-SearchBot"],
+    ["ClaudeBot", "ClaudeBot"],
+  ])("0.5.0 regression: %s → %s", (userAgent, name) => {
+    expect(detectAgent(userAgent)?.name).toBe(name);
+  });
+
+  test.each(LEGACY_CASES)("every 0.4.6 token is still detected: %s → %s", (userAgent, name) => {
+    expect(detectAgent(userAgent)?.name).toBe(name);
+  });
+
+  test("Claude Code still wins over the Claude-User token it contains", () => {
+    expect(detectAgent("Claude-User (claude-code/2.1.3; +https://support.anthropic.com/)")?.name).toBe("Claude Code");
   });
 
   test("null and undefined are not agents", () => {
