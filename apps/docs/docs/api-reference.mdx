@@ -238,11 +238,11 @@ Converts every built `.html` file in `dir` (except `404.html` and `500.html`) to
 ```ts
 function htmlToMarkdown(
   html: string,
-  options?: { selector?: string; siteUrl?: string; excludeSelectors?: readonly string[] }
+  options?: { selector?: string; siteUrl?: string; excludeSelectors?: readonly string[]; title?: boolean }
 ): string;
 ```
 
-Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization. To convert pages at request time instead, use [`fromHtml`](/routes#html-pages).
+Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization. When the selected element has no `<h1>`, the markdown starts with the page's `<h1>` or `<title>` as a heading, unless `title` is `false`. It is also exported from `@usenotra/agentside/html`, which doesn't load Effect. To convert pages at request time instead, use [`fromHtml`](/routes#html-pages).
 
 ### llmsTxt and llmsFullTxt
 
