@@ -1,6 +1,6 @@
 {
   "name": "@usenotra/agentside",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Serve markdown to AI agents and A/B test what they read. Built on Effect. By Notra.",
   "keywords": [
     "ai",
@@ -35,6 +35,10 @@
     "./effect": {
       "types": "./dist/effect.d.ts",
       "default": "./dist/effect.js"
+    },
+    "./html": {
+      "types": "./dist/html.d.ts",
+      "default": "./dist/html.js"
     },
     "./build": {
       "types": "./dist/build.d.ts",

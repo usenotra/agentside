@@ -56,6 +56,9 @@ Only the content element is converted, so the header navigation and footer outsi
 | `<table>` | A GFM table. |
 | `<dl>` | A list of `**term**: definition` items. |
 | `<dl>` rows wrapped in a `<div>` | The same `**term**: definition` items. |
+| `<aside>` with an `aria-label`, such as a callout | A blockquote that starts with the label in bold, such as `> **Tip**`. A first paragraph that repeats the label becomes that bold line. |
+| `<summary>` | A bold paragraph, followed by the rest of the `<details>`. |
+| `<figcaption>` | An italic paragraph. |
 | A link wrapping a heading and text (a card) | The heading at its own level with the link inside, such as `### [Heading](url)`, followed by the text. |
 | `<pre>` code blocks, including Shiki output with one `<span>` per line | A fenced code block with its line breaks and its language. |
 | `<nav>` inside the content, such as breadcrumbs or a table of contents | Left out. |
@@ -158,7 +161,7 @@ url: "https://acme.dev/pricing"
 
 Values are quoted, so titles with colons or quotes stay valid YAML, and `description` is left out when the page has none. `llms-full.txt` and the `markdown` that `prerenderHtml` returns don't include the frontmatter, since `llms-full.txt` already starts each page with its `Source:` URL.
 
-To convert a single document, for example in a test or a custom pipeline, call `htmlToMarkdown(html, { selector, siteUrl, excludeSelectors })`. It applies the same rules and returns the markdown string.
+To convert a single document, for example in a test or a custom pipeline, call `htmlToMarkdown(html, { selector, siteUrl, excludeSelectors })`. It applies the same rules and returns the markdown string. When the selected element has no `<h1>`, the markdown starts with the page's `<h1>` or `<title>` as a heading; pass `title: false` if your pipeline adds its own.
 
 ## llms.txt and llms-full.txt
 
