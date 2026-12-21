@@ -69,6 +69,19 @@ const { title, lines, agent = false } = Astro.props;
     min-height: 1.7em;
   }
 
+  @media (max-width: 55.99rem) {
+    pre {
+      overflow-x: visible;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .line {
+      padding-left: 2ch;
+      text-indent: -2ch;
+    }
+  }
+
   .req,
   .status {
     color: var(--text);

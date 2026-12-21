@@ -3,7 +3,7 @@ import { EXPOSURE_CODE, SETUP_CODE, VARIANTS_CODE } from "../../constants/setup"
 import { DOCS_URL } from "../../constants/site";
 import Section from "../ui/Section.astro";
 import SectionHead from "../ui/SectionHead.astro";
-import CodeCard from "./CodeCard.astro";
+import { CodeBlock } from "@/components/code-block/components/code-block";
 import SplitRow from "./SplitRow.astro";
 ---
 
@@ -18,7 +18,7 @@ import SplitRow from "./SplitRow.astro";
     href={`${DOCS_URL}/routes`}
     linkLabel="Read about routes and sources"
   >
-    <CodeCard title="middleware.ts" code={SETUP_CODE} lang="ts" />
+    <CodeBlock client:visible filename="middleware.ts" code={SETUP_CODE} label="middleware.ts" />
   </SplitRow>
   <SplitRow
     title="Test what each agent reads"
@@ -26,7 +26,7 @@ import SplitRow from "./SplitRow.astro";
     href={`${DOCS_URL}/variants`}
     linkLabel="Read about A/B variants"
   >
-    <CodeCard title="variants" code={VARIANTS_CODE} lang="ts" />
-    <CodeCard title="onServe event" code={EXPOSURE_CODE} lang="json" />
+    <CodeBlock client:visible filename="variants.ts" code={VARIANTS_CODE} label="variants" />
+    <CodeBlock client:visible filename="onServe event" code={EXPOSURE_CODE} label="onServe event" />
   </SplitRow>
 </Section>
