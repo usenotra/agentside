@@ -127,6 +127,8 @@ export interface HtmlToMarkdownOptions {
   readonly siteUrl?: string;
   readonly excludeSelectors?: readonly string[];
   readonly title?: boolean;
+  readonly resolveUrl?: (url: string) => string;
+  readonly dataImages?: boolean;
 }
 
 export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {

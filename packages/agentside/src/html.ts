@@ -16,7 +16,11 @@ const CELL_ROLES = new Set(["cell", "gridcell", "rowheader", "columnheader"]);
 
 interface Context {
   readonly siteUrl: string | undefined;
+  readonly resolveUrl: ((url: string) => string) | undefined;
+  readonly dataImages: boolean;
 }
+
+const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif);/i;
 
 function isAriaTable(element: Element) {
   const role = element.attrs["role"];
@@ -57,15 +61,25 @@ function isBlock(node: Node): node is Element {
 
 const SAFE_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
-function url(value: string | undefined, context: Context) {
+function resolve(value: string, context: Context) {
+  if (context.resolveUrl) {
+    try {
+      return context.resolveUrl(value);
+    } catch {
+      return value;
+    }
+  }
+  return context.siteUrl && !value.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(value) ? new URL(value, context.siteUrl).href : value;
+}
+
+function url(value: string | undefined, context: Context, image = false) {
   if (!value) return "";
   const trimmed = value.trim();
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed.replace(/[\u0000-\u0020]/g, ""))?.[1]?.toLowerCase();
+  const compact = trimmed.replace(/[\u0000-\u0020]/g, "");
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(compact)?.[1]?.toLowerCase();
+  if (image && context.dataImages && scheme === "data" && DATA_IMAGE.test(compact)) return compact;
   if (scheme !== undefined && !SAFE_SCHEMES.has(`${scheme}:`)) return "";
-  const absolute =
-    context.siteUrl && !trimmed.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(trimmed)
-      ? new URL(trimmed, context.siteUrl).href
-      : trimmed;
+  const absolute = resolve(trimmed, context);
   return absolute.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
@@ -143,7 +157,7 @@ function inline(node: Node, context: Context): string {
     case "img": {
       const alt = collapse(node.attrs["alt"] ?? "").trim();
       if (!alt) return "";
-      const src = url(node.attrs["src"], context);
+      const src = url(node.attrs["src"], context, true);
       const escaped = alt.replace(/[[\]]/g, "\\$&");
       return src ? `![${escaped}](${src})` : escaped;
     }
@@ -493,7 +507,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
   const excludes = (options.excludeSelectors ?? []).flatMap(selectorList);
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
   prepare(root, (element) => excludes.some((matches) => matches(element)));
-  let markdown = blocks(root, { siteUrl: options.siteUrl })
+  let markdown = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages === true })
     .join("\n\n")
     .replace(/\)\[(?=[^\]]*\]\()/g, ") [")
     .replace(/(\S)\[ +(?=[^\]]*\]\()/g, "$1 [");
