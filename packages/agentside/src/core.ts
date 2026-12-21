@@ -301,6 +301,8 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       ...(source.selector === undefined ? {} : { selector: source.selector }),
       ...(source.excludeSelectors === undefined ? {} : { excludeSelectors: source.excludeSelectors }),
       ...(source.title === undefined ? {} : { title: source.title }),
+      ...(source.resolveUrl === undefined ? {} : { resolveUrl: source.resolveUrl }),
+      ...(source.dataImages === undefined ? {} : { dataImages: source.dataImages }),
       ...(siteUrl === undefined ? {} : { siteUrl }),
     };
     const { html } = page;
