@@ -6,7 +6,7 @@
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 @layer base {
-  :where([data-slot="package-command"], [data-slot="code-block"], [data-slot="marketing-button"]) {
+  :where([data-slot="code-block"], [data-slot="marketing-button"]) {
     & button,
     & input {
       margin: 0;
