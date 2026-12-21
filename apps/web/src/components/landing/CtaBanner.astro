@@ -1,6 +1,6 @@
 ---
 import { DOCS_URL } from "../../constants/site";
-import CtaButton from "../ui/CtaButton.astro";
+import { MarketingLink } from "./MarketingLink";
 import Dither from "../ui/Dither.astro";
 import Section from "../ui/Section.astro";
 ---
@@ -16,8 +16,10 @@ import Section from "../ui/Section.astro";
           framework and the move from Dualmark.
         </p>
         <div class="actions">
-          <CtaButton href={`${DOCS_URL}/quickstart`}>Read the quickstart</CtaButton>
-          <CtaButton href={`${DOCS_URL}/migrating-from-dualmark`} variant="light">Migrate from Dualmark</CtaButton>
+          <MarketingLink href={`${DOCS_URL}/quickstart`} size="lg">Read the quickstart</MarketingLink>
+          <MarketingLink href={`${DOCS_URL}/migrating-from-dualmark`} size="lg" variant="light">
+            Migrate from Dualmark
+          </MarketingLink>
         </div>
       </div>
     </div>

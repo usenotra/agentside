@@ -35,11 +35,6 @@ export interface FaqItem {
   answer: string;
 }
 
-export interface CodeThemes {
-  light: string;
-  dark: string;
-}
-
 export interface BenchmarkVendor {
   label: string;
   logo?: string;
@@ -63,12 +58,6 @@ export interface HttpExchangeProps {
 
 export interface FeatureCardProps {
   feature: Feature;
-}
-
-export interface CodeCardProps {
-  title: string;
-  code: string;
-  lang: "ts" | "json";
 }
 
 export interface SplitRowProps {

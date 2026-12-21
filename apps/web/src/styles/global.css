@@ -9,19 +9,6 @@
   font-display: swap;
 }
 
-/* Registered so the CtaButton gradient stops can transition on hover. */
-@property --cta-gradient-from {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: oklab(100% 0 0);
-}
-
-@property --cta-gradient-to {
-  syntax: "<color>";
-  inherits: false;
-  initial-value: oklab(100% 0 0);
-}
-
 :root {
   color-scheme: light dark;
   --bg: #ffffff;
@@ -104,8 +91,10 @@ body {
   overflow-x: clip;
 }
 
-a {
-  color: inherit;
+@layer base {
+  a {
+    color: inherit;
+  }
 }
 
 code,

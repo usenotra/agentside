@@ -1,7 +1,3 @@
-import type { CodeThemes } from "../types/landing";
-
-export const CODE_THEMES: CodeThemes = { light: "github-light", dark: "github-dark" };
-
 export const SETUP_CODE = `import { agentside, remote } from "@usenotra/agentside";
 
 export const twins = agentside({

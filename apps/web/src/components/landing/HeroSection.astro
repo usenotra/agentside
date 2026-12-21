@@ -1,10 +1,10 @@
 ---
-import { AGENT_EXCHANGE, BROWSER_EXCHANGE } from "../../constants/hero";
+import { PackageCommand } from "@/components/package-command/components/package-command";
+import { AGENT_EXCHANGE, BROWSER_EXCHANGE, INSTALL_COMMAND } from "../../constants/hero";
 import { DOCS_URL, GITHUB_URL } from "../../constants/site";
 import Dither from "../ui/Dither.astro";
 import GitHubLogo from "../ui/logos/GitHubLogo.astro";
 import HttpExchange from "./HttpExchange.astro";
-import InstallCommand from "./InstallCommand.astro";
 ---
 
 <section class="hero">
@@ -16,7 +16,9 @@ import InstallCommand from "./InstallCommand.astro";
         Agentside is a TypeScript library that answers ChatGPT, Claude and Perplexity with a markdown twin of the page
         they asked for, and it lets you A/B test what each agent reads.
       </p>
-      <InstallCommand />
+      <div class="install">
+        <PackageCommand client:load command={INSTALL_COMMAND} />
+      </div>
       <p class="hero-links">
         <a href={`${DOCS_URL}/quickstart`}>Read the quickstart</a>
         <a href={GITHUB_URL}><GitHubLogo />View the source on GitHub</a>
@@ -31,6 +33,13 @@ import InstallCommand from "./InstallCommand.astro";
 </section>
 
 <style>
+  .install {
+    width: 100%;
+    max-width: 26rem;
+    margin-top: 2.5rem;
+    text-align: left;
+  }
+
   .hero {
     margin-top: -6.25rem;
     padding: 1.5rem 0.75rem 0;
