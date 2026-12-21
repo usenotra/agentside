@@ -2,6 +2,7 @@
 import { NAV_LINKS } from "../../constants/navigation";
 import { DOCS_URL } from "../../constants/site";
 import Brand from "../ui/Brand.astro";
+import { MarketingLink } from "./MarketingLink";
 ---
 
 <header class="site-header">
@@ -10,7 +11,7 @@ import Brand from "../ui/Brand.astro";
     {NAV_LINKS.map((link) => <a href={link.href}>{link.label}</a>)}
   </nav>
   <div class="header-actions">
-    <a class="pill" href={DOCS_URL}>Read the docs</a>
+    <MarketingLink href={DOCS_URL} size="sm" variant="light">Read the docs</MarketingLink>
   </div>
 </header>
 
@@ -84,21 +85,6 @@ import Brand from "../ui/Brand.astro";
   .header-actions {
     grid-column: 3;
     justify-self: end;
-  }
-
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    height: 2rem;
-    padding: 0 0.75rem;
-    border-radius: 0.625rem;
-    background: var(--surface);
-    box-shadow:
-      0 0.0625rem 0.125rem #28282814,
-      0 0 0 1px var(--hairline);
-    font-size: 0.875rem;
-    font-weight: 600;
-    text-decoration: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
