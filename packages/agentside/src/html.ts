@@ -1,6 +1,8 @@
 import { type Element, find, findAll, hasClass, type Node, parse, remove, textContent } from "./dom.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
 
+export type { HtmlToMarkdownOptions } from "./types.js";
+
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const DROP = new Set(["script", "style", "noscript", "template", "svg", "iframe", "canvas", "form", "button", "nav", "head", "select", "input", "textarea", "object", "embed", "audio", "video", "dialog", "math"]);
 const BLOCK = new Set([
@@ -109,6 +111,12 @@ function wrap(marker: string, inner: string) {
   const leading = /^\s/.test(inner) ? " " : "";
   const trailing = /\s$/.test(inner) ? " " : "";
   return `${leading}${marker}${trimmed}${marker}${trailing}`;
+}
+
+function emphasize(marker: "**" | "_", text: string) {
+  const wrapped = marker === "**" ? /^\*\*[\s\S]*\*\*$/ : /^(?:_[\s\S]*_|\*[^*][\s\S]*\*)$/;
+  if (wrapped.test(text)) return text;
+  return wrap(marker === "_" && text.includes("_") ? "*" : marker, text);
 }
 
 function inline(node: Node, context: Context): string {
@@ -333,13 +341,34 @@ function block(element: Element, context: Context): string[] {
       return definitionList(element, context);
     case "hr":
       return ["---"];
-    case "blockquote": {
-      const inner = blocks(element, context).join("\n\n");
-      return inner ? [inner.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n")] : [];
+    case "blockquote":
+      return quote(blocks(element, context));
+    case "aside":
+      return label(element) ? callout(element, context) : blocks(element, context);
+    case "summary": {
+      const text = inlineText(element, context);
+      return text ? [emphasize("**", text)] : [];
+    }
+    case "figcaption": {
+      const text = inlineText(element, context);
+      return text ? [emphasize("_", text)] : [];
     }
     default:
       return blocks(element, context);
   }
+}
+
+function quote(parts: readonly string[]): string[] {
+  const inner = parts.join("\n\n");
+  return inner ? [inner.split("\n").map((line) => (line ? `> ${line}` : ">")).join("\n")] : [];
+}
+
+function callout(element: Element, context: Context): string[] {
+  const title = label(element);
+  const [first, ...rest] = blocks(element, context);
+  const heading = `**${title.replace(/[*_\\]/g, "\\$&")}**`;
+  if (first === undefined) return quote([heading]);
+  return quote(first.replace(/^(\*\*|_)(.*)\1$/, "$2") === title ? [heading, ...rest] : [heading, first, ...rest]);
 }
 
 function blocks(element: Element, context: Context): string[] {
@@ -469,7 +498,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
     .replace(/\)\[(?=[^\]]*\]\()/g, ") [")
     .replace(/(\S)\[ +(?=[^\]]*\]\()/g, "$1 [");
 
-  if (!hasHeading) {
+  if (!hasHeading && options.title !== false) {
     const title = find(document, (node) => node.tag === "h1") ?? find(document, (node) => node.tag === "title");
     const text = title ? plain(title) : "";
     if (text) markdown = `# ${text}\n\n${markdown}`;

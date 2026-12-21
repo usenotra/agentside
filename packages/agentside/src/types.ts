@@ -126,6 +126,7 @@ export interface HtmlToMarkdownOptions {
   readonly selector?: string;
   readonly siteUrl?: string;
   readonly excludeSelectors?: readonly string[];
+  readonly title?: boolean;
 }
 
 export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
