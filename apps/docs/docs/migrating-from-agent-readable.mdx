@@ -183,6 +183,7 @@ Agentside's viewer differs in a few ways:
 - Links with an `http`, `https` or `mailto` URL are clickable, and headings, code fences, inline code, quotes, lists, table pipes and frontmatter are shaded. The markdown text itself stays exactly as agents read it.
 - The response sends a `Content-Security-Policy` that blocks scripts, images and forms, plus `X-Robots-Tag: noindex` and the canonical `Link`.
 - Known AI agents get raw markdown even when they send `Accept: text/html`, and the viewer only answers an `Accept` that starts with `text/html`. agent-readable showed it for any `Accept` that listed `text/html` with a non-zero q-value.
+- On Vercel the viewer only covers the `paths` you pass, so `.md` files you deploy yourself are left alone.
 - Static `.md` URLs keep your host's `Cache-Control` and rely on `Vary: Accept, User-Agent`. agent-readable turned shared caching off for them.
 
 At runtime, pass `browserView: true` to `agentside()`. See [Browsers on .md URLs](/negotiation#browsers-on-md-urls).

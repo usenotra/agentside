@@ -32,6 +32,8 @@ describe("wantsViewer", () => {
     expect(wantsViewer("text/html-foo")).toBe(false);
     expect(wantsViewer("text/html, text/markdown;q=0.5")).toBe(false);
     expect(wantsViewer("application/json, text/html")).toBe(false);
+    expect(wantsViewer("text/html;q=0, */*")).toBe(false);
+    expect(wantsViewer("text/html;q=0.5, */*")).toBe(true);
   });
 });
 
@@ -42,5 +44,25 @@ describe("viewerPage inline code", () => {
     expect(html).not.toContain('href="https://x.dev"');
     expect(html).toContain('<span class="m">|</span> <span class="k">`a`</span> <span class="m">|</span> b <span class="m">|</span>');
     expect(html).toContain('<a href="https://x.dev/a|b">');
+  });
+});
+
+describe("viewerPage hardening", () => {
+  test("a path with extra leading slashes never links to another host", () => {
+    const html = viewerPage("# x", { path: "//evil.com", canonical: "https://site.dev//evil.com" });
+    expect(html).toContain('<a href="/evil.com">View page</a>');
+    expect(html).not.toContain('href="//evil.com"');
+  });
+
+  test("CRLF markdown keeps its title and shading", () => {
+    const html = viewerPage("# Hello\r\n\r\n- item\r\n", page);
+    expect(html).toContain("<title>Hello</title>");
+    expect(html).toContain('<span class="m">-</span>');
+  });
+
+  test("long runs of pipes and backticks render in linear time", () => {
+    const started = performance.now();
+    viewerPage(`|${"|".repeat(200_000)}|\nx${"`".repeat(200_000)}a`, page);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

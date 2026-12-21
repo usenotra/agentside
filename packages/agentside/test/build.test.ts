@@ -361,8 +361,11 @@ describe("browserView builds", () => {
     expect(matches(accept, "*/*")).toBe(false);
     const missing = "missing" in first ? (first.missing ?? []) : [];
     expect(matches(missing[0]?.value ?? "", "text/html, text/Markdown")).toBe(true);
-    expect(matches(missing[1]?.value ?? "", "Mozilla/5.0 (compatible; GPTBot/1.4)")).toBe(true);
+    expect(matches(missing[1]?.value ?? "", "text/html;q=0, */*")).toBe(true);
+    expect(matches(missing[1]?.value ?? "", "text/html;q=0.5, */*")).toBe(false);
+    expect(matches(missing[2]?.value ?? "", "Mozilla/5.0 (compatible; GPTBot/1.4)")).toBe(true);
     expect("headers" in first && first.headers).toMatchObject({ "Content-Type": "text/html; charset=utf-8", Link: '<https://acme.dev/>; rel="canonical"' });
     expect(vercelRoutes(["/pricing"]).routes.some((route) => "dest" in route && String(route.dest).endsWith(".md.html"))).toBe(false);
+    expect(vercelRoutes(undefined, { browserView: true }).routes.some((route) => "dest" in route && String(route.dest).endsWith(".md.html"))).toBe(false);
   });
 });

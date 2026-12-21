@@ -3,13 +3,19 @@ export interface ViewerPage {
   readonly canonical: string;
 }
 
-export const VIEWER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'";
+export const VIEWER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 export function wantsViewer(accept: string | null | undefined) {
-  return !!accept && /^\s*text\/html\s*(?:[;,]|$)/i.test(accept) && !/markdown/i.test(accept);
+  return (
+    !!accept &&
+    /^\s*text\/html\s*(?:[;,]|$)/i.test(accept) &&
+    !/^\s*text\/html\s*;[^,]*\bq\s*=\s*0(?:\.0*)?\s*(?:[,;]|$)/i.test(accept) &&
+    !/markdown/i.test(accept)
+  );
 }
 
 export function viewerPage(markdown: string, page: ViewerPage): string {
+  const path = page.path.replace(/^\/+/, "/");
   const escape = (value: string) =>
     value.replace(/[&<>"']/g, (char) => (char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '"' ? "&quot;" : "&#39;"));
   const safeHref = (url: string) => {
@@ -33,14 +39,14 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
   };
   const inline = (text: string) =>
     text
-      .split(/(`+[^`]+`+)/)
+      .split(/(`{1,16}[^`]+`{1,16})/)
       .map((part, index) => (index % 2 === 1 ? `<span class="k">${escape(part)}</span>` : links(part)))
       .join("");
 
   let fence: string | null = null;
   let frontmatter = markdown.startsWith("---\n") || markdown.startsWith("---\r\n");
   let title = "";
-  const lines = markdown.split("\n").map((line, index) => {
+  const lines = markdown.split(/\r?\n/).map((line, index) => {
     if (frontmatter) {
       if (index > 0 && /^---\s*$/.test(line)) frontmatter = false;
       return `<span class="m">${escape(line)}</span>`;
@@ -59,7 +65,7 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
       if (!title && heading[1] === "#") title = (heading[2] ?? "").trim();
       return `<span class="h h${heading[1]?.length}"><span class="m">${heading[1]}</span>${inline(heading[2] ?? "")}</span>`;
     }
-    if (/^\s*\|.*\|\s*$/.test(line)) return inline(line).replace(/\|(?![^<]*>)/g, '<span class="m">|</span>');
+    if (/^\s*\|.*\|\s*$/.test(line)) return inline(line).replace(/(<[^>]*>)|\|/g, (match, tag) => tag ?? '<span class="m">|</span>');
     if (/^\s*>/.test(line)) return `<span class="q">${inline(line)}</span>`;
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) return `<span class="m">${escape(line)}</span>`;
     const list = /^(\s*)([-*+]|\d{1,9}[.)])(\s.*)$/.exec(line);
@@ -89,12 +95,13 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     '<meta name="robots" content="noindex">',
-    `<title>${escape(title || page.path)}</title>`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">`,
+    `<title>${escape(title || path)}</title>`,
     `<link rel="canonical" href="${escape(page.canonical)}">`,
     `<style>${style}</style>`,
     "</head>",
     "<body>",
-    `<header><span><b>Markdown</b> · ${escape(page.path === "/" ? "/index.md" : `${page.path}.md`)}</span><a href="${escape(page.path)}">View page</a></header>`,
+    `<header><span><b>Markdown</b> · ${escape(path === "/" ? "/index.md" : `${path}.md`)}</span><a href="${escape(path)}">View page</a></header>`,
     `<main><pre>${lines.join("\n")}</pre></main>`,
     "</body>",
     "</html>",

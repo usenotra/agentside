@@ -110,16 +110,16 @@ A person who clicks a link to `/pricing.md` gets a raw markdown file, which most
 agentside({ routes, browserView: true });
 ```
 
-A `.md` request gets the viewer when its `Accept` header starts with `text/html`, never mentions markdown, and its user agent isn't a known AI agent. That is what browsers send when they open a link. Agents, `curl`, `fetch()` without headers, `Accept: */*` and any `Accept` that lists `text/markdown` keep getting raw markdown from the same URL. Page URLs aren't affected: browsers keep getting your HTML page there.
+A `.md` request gets the viewer when its `Accept` header starts with `text/html` without `q=0`, never mentions markdown, and its user agent isn't a known AI agent. That is what browsers send when they open a link. Agents, `curl`, `fetch()` without headers, `Accept: */*` and any `Accept` that lists `text/markdown` keep getting raw markdown from the same URL. Page URLs aren't affected: browsers keep getting your HTML page there.
 
-The viewer shows the markdown exactly as agents read it, in a monospace column that follows the visitor's light or dark mode. Headings, code fences, quotes, lists, table pipes and frontmatter are shaded, links with an `http`, `https` or `mailto` URL are clickable, and a header links back to the HTML page. The `<title>` is the twin's first `#` heading. Every character of the markdown is HTML-escaped, so markdown that contains HTML shows it as text, and `javascript:` and `data:` links stay plain text. The page runs no JavaScript and loads nothing.
+The viewer shows the markdown exactly as agents read it, in a monospace column that follows the visitor's light or dark mode. Headings, code fences, quotes, lists, table pipes and frontmatter are shaded, links with an `http`, `https` or `mailto` URL are clickable, and a header links back to the HTML page. The `<title>` is the twin's first `#` heading. Every character of the markdown is HTML-escaped, so markdown that contains HTML shows it as text, and `javascript:` and `data:` links stay plain text. The page runs no JavaScript and loads nothing, and it carries the same policy in a `<meta>` tag so a prerendered `.md.html` file stays locked down when it's opened directly.
 
 The viewer response keeps the twin's status, `Cache-Control`, `X-Agentside-Variant`, `Vary: Accept, User-Agent`, `X-Robots-Tag: noindex` and canonical `Link`, and swaps the rest:
 
 | Header | Value |
 | --- | --- |
 | `Content-Type` | `text/html; charset=utf-8` |
-| `Content-Security-Policy` | `default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'` |
+| `Content-Security-Policy` | `default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
 
 `X-Markdown-Tokens` is left off. A missing twin shows the viewer with the 404 body and status, and `HEAD` gets the viewer's headers with an empty body. `twins.serve()` always returns raw markdown. Static sites get the same viewer from `vercelRoutes` and the Netlify edge function. See [Static sites](/static-sites#browsers-on-md-urls).
 

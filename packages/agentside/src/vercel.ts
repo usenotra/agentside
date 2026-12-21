@@ -95,6 +95,7 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
     has: [{ type: "header", key: "accept", value: `^\\s*${caseless("text/html")}\\s*([;,].*)?$` }],
     missing: [
       { type: "header", key: "accept", value: `.*${caseless("markdown")}.*` },
+      { type: "header", key: "accept", value: `^\\s*${caseless("text/html")}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
       ...(agentPattern ? [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(agentPattern)}).*` }] : []),
     ],
   };
@@ -113,12 +114,8 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   });
   const viewers = options.browserView
     ? [
-        ...(!paths || paths.includes("/") ? [viewerAt("^/index\\.md$", "/", "/index.md.html")] : []),
-        ...(!nested
-          ? [viewerAt("^/(?!index\\.md$)(.+)\\.md$", "/$1", "/$1.md.html")]
-          : nested.length > 0
-            ? [viewerAt(`^/(${nested.join("|")})\\.md$`, "/$1", "/$1.md.html")]
-            : []),
+        ...(paths?.includes("/") ? [viewerAt("^/index\\.md$", "/", "/index.md.html")] : []),
+        ...(nested && nested.length > 0 ? [viewerAt(`^/(${nested.join("|")})\\.md$`, "/$1", "/$1.md.html")] : []),
       ]
     : [];
   const redirect = (src: string, location: string) => ({ src, status: 308, headers: { Location: location } });
