@@ -507,7 +507,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
   const excludes = (options.excludeSelectors ?? []).flatMap(selectorList);
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
   prepare(root, (element) => excludes.some((matches) => matches(element)));
-  let markdown = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages === true })
+  let markdown = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false })
     .join("\n\n")
     .replace(/\)\[(?=[^\]]*\]\()/g, ") [")
     .replace(/(\S)\[ +(?=[^\]]*\]\()/g, "$1 [");

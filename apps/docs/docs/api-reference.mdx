@@ -249,7 +249,7 @@ function htmlToMarkdown(
 ): string;
 ```
 
-Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization. When the selected element has no `<h1>`, the markdown starts with the page's `<h1>` or `<title>` as a heading, unless `title` is `false`. It is also exported from `@usenotra/agentside/html`, which doesn't load Effect. `resolveUrl` receives every safe link and image URL as written in the HTML and returns the URL to use, in place of resolving it against `siteUrl`. If it throws, the URL is kept as written. `dataImages: true` keeps inline PNG, JPEG, GIF, WebP and AVIF `data:` images, which are otherwise replaced by their `alt` text. To convert pages at request time instead, use [`fromHtml`](/routes#html-pages).
+Converts a single HTML document with the same rules as `prerenderHtml`, without Unicode normalization. When the selected element has no `<h1>`, the markdown starts with the page's `<h1>` or `<title>` as a heading, unless `title` is `false`. It is also exported from `@usenotra/agentside/html`, which doesn't load Effect. `resolveUrl` receives every safe link and image URL as written in the HTML and returns the URL to use, in place of resolving it against `siteUrl`. If it throws, the URL is kept as written. Inline PNG, JPEG, GIF, WebP and AVIF `data:` images are kept; `dataImages: false` replaces them with their `alt` text. To convert pages at request time instead, use [`fromHtml`](/routes#html-pages).
 
 ### llmsTxt and llmsFullTxt
 
