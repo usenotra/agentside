@@ -110,10 +110,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --shell: hsl(240 5% 13%);
-    --shell-border: hsl(240 4% 17%);
-    --table-card: hsl(240 6% 10%);
-    --table-card-border: hsl(240 4% 20%);
+    --shell: #161616;
+    --shell-border: #232323;
+    --table-card: #1f1f1f;
+    --table-card-border: #333333;
     --table-card-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.05), inset 0 0 0 1px hsl(0 0% 100% / 0.015), inset 0 12px 18px -16px hsl(0 0% 100% / 0.035);
     --sh-class: oklch(0.78 0.11 255);
     --sh-identifier: oklch(0.86 0.01 265);
