@@ -318,3 +318,54 @@ test("applyVercelBuildOutput inserts the routes before the filesystem handler an
   expect(config.routes.at(-1)).toEqual({ src: "/(.*)", dest: "/404" });
   expect(config.routes.slice(1, filesystem).some((route: { dest?: string }) => route.dest === "/$1.md")).toBe(true);
 });
+
+describe("browserView builds", () => {
+  test("prerenderHtml writes a viewer next to each twin and never converts its own viewers", async () => {
+    const dir = await tempDir();
+    await writeFiles(dir, {
+      "index.html": "<html><body><main><h1>Acme</h1></main></body></html>",
+      "pricing/index.html": "<html><body><main><h1>Pricing</h1></main></body></html>",
+    });
+    await prerenderHtml({ dir, siteUrl: "https://acme.dev", browserView: true });
+    const viewer = await read(dir, "pricing.md.html");
+    expect(viewer).toContain("<title>Pricing</title>");
+    expect(viewer).toContain('<link rel="canonical" href="https://acme.dev/pricing">');
+    expect(await read(dir, "index.md.html")).toContain("<title>Acme</title>");
+
+    const again = await prerenderHtml({ dir, siteUrl: "https://acme.dev", browserView: true, includeNoindex: true });
+    expect(again.map((page) => page.path).sort()).toEqual(["/", "/pricing"]);
+    expect(await Bun.file(join(dir, "pricing.md.md")).exists()).toBe(false);
+  });
+
+  test("prerender writes viewers only with browserView", async () => {
+    const outDir = await tempDir();
+    await prerender({ routes: { "/about": "# About" } }, { outDir, browserView: true });
+    expect(await read(outDir, "about.md.html")).toContain("<title>About</title>");
+    const plain = await tempDir();
+    await prerender({ routes: { "/about": "# About" } }, { outDir: plain });
+    expect(await Bun.file(join(plain, "about.md.html")).exists()).toBe(false);
+  });
+
+  test("vercelRoutes sends browsers on listed .md URLs to the viewer before the markdown headers apply", () => {
+    const { routes } = vercelRoutes(["/", "/pricing"], { siteUrl: "https://acme.dev", browserView: true });
+    const viewers = routes.filter((route) => "dest" in route && String(route.dest).endsWith(".md.html"));
+    expect(viewers.map((route) => [route.src, "dest" in route && route.dest])).toEqual([
+      ["^/index\\.md$", "/index.md.html"],
+      ["^/(pricing)\\.md$", "/$1.md.html"],
+    ]);
+    const first = viewers[0]!;
+    expect(routes.indexOf(first)).toBeLessThan(routes.findIndex((route) => route.src === "^/(pricing)\\.md$" && "continue" in route));
+    const accept = "has" in first ? (first.has?.[0]?.value ?? "") : "";
+    const matches = (value: string, header: string) => new RegExp(`^(?:${value})$`).test(header);
+    expect(matches(accept, "text/html,application/xhtml+xml,*/*;q=0.8")).toBe(true);
+    expect(matches(accept, "*/*")).toBe(false);
+    const missing = "missing" in first ? (first.missing ?? []) : [];
+    expect(matches(missing[0]?.value ?? "", "text/html, text/Markdown")).toBe(true);
+    expect(matches(missing[1]?.value ?? "", "text/html;q=0, */*")).toBe(true);
+    expect(matches(missing[1]?.value ?? "", "text/html;q=0.5, */*")).toBe(false);
+    expect(matches(missing[2]?.value ?? "", "Mozilla/5.0 (compatible; GPTBot/1.4)")).toBe(true);
+    expect("headers" in first && first.headers).toMatchObject({ "Content-Type": "text/html; charset=utf-8", Link: '<https://acme.dev/>; rel="canonical"' });
+    expect(vercelRoutes(["/pricing"]).routes.some((route) => "dest" in route && String(route.dest).endsWith(".md.html"))).toBe(false);
+    expect(vercelRoutes(undefined, { browserView: true }).routes.some((route) => "dest" in route && String(route.dest).endsWith(".md.html"))).toBe(false);
+  });
+});

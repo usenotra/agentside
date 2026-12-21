@@ -102,6 +102,29 @@ Markdown responses carry these headers.
 
 `noindex` defaults to on for `.md` URLs, so search engines index your HTML page instead of a duplicate twin. A twin that `handle` negotiates on the page URL itself, through `Accept` or a known agent, gets no `noindex` by default: for AI search crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot that response is the page, and a crawler that honors the header could drop the page from its index. If the HTML page is `noindex` itself, set `noindex: true` so its twin matches on every URL. `vercelRoutes()` has no such option: its rewrites on the page URL never send `noindex`, so leave a `noindex` page out of its `paths`. HTML responses on a path with a route get `Vary: Accept, User-Agent` too, whether they come from step 4 or fall through after a negotiated request, so shared caches never hand a twin to a browser or a page to an agent. When a negotiated request has no twin, or the twin fails, it always falls back to the HTML page, even if `Accept` lists only `text/markdown`, so an agent never ends up with an error for a page that exists. When `Accept` rules HTML out, Agentside sets it to `text/html` on the request before calling `next()`, because frameworks such as TanStack Start refuse to render a page for a request that doesn't accept HTML. Only explicit `.md` URLs answer with a markdown 404 or 503.
 
+## Browsers on .md URLs
+
+A person who clicks a link to `/pricing.md` gets a raw markdown file, which most browsers download or show as unstyled text. Set `browserView: true` to show them a readable page instead:
+
+```ts
+agentside({ routes, browserView: true });
+```
+
+A `.md` request gets the viewer when its `Accept` header starts with `text/html` without `q=0`, never mentions markdown, and its user agent isn't a known AI agent. That is what browsers send when they open a link. Agents, `curl`, `fetch()` without headers, `Accept: */*` and any `Accept` that lists `text/markdown` keep getting raw markdown from the same URL. Page URLs aren't affected: browsers keep getting your HTML page there.
+
+The viewer shows the markdown exactly as agents read it, in a monospace column that follows the visitor's light or dark mode. Headings, code fences, quotes, lists, table pipes and frontmatter are shaded, links with an `http`, `https` or `mailto` URL are clickable, and a header links back to the HTML page. The `<title>` is the twin's first `#` heading. Every character of the markdown is HTML-escaped, so markdown that contains HTML shows it as text, and `javascript:` and `data:` links stay plain text. The page runs no JavaScript and loads nothing, and it carries the same policy in a `<meta>` tag so a prerendered `.md.html` file stays locked down when it's opened directly.
+
+The viewer response keeps the twin's status, `Cache-Control`, `X-Agentside-Variant`, `Vary: Accept, User-Agent`, `X-Robots-Tag: noindex` and canonical `Link`, and swaps the rest:
+
+| Header | Value |
+| --- | --- |
+| `Content-Type` | `text/html; charset=utf-8` |
+| `Content-Security-Policy` | `default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` |
+
+`X-Markdown-Tokens` is left off. A missing twin shows the viewer with the 404 body and status, and `HEAD` gets the viewer's headers with an empty body. `twins.serve()` always returns raw markdown. Static sites get the same viewer from `vercelRoutes` and the Netlify edge function. See [Static sites](/static-sites#browsers-on-md-urls).
+
+`viewerPage(markdown, { path, canonical })` and `wantsViewer(accept)` are exported from `@usenotra/agentside` for servers that answer `.md` URLs themselves.
+
 ## llms.txt
 
 Pass `llms` and `handle` serves `/llms.txt` and `/llms-full.txt` built from your routes, and every twin and every `2xx` or `304` HTML page links to `/llms.txt` with `rel="describedby"`. With `linkHeader: false`, HTML pages get no `Link` header at all, so only twins carry the link.

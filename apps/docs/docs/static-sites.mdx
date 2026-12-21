@@ -278,6 +278,25 @@ Without `paths` it covers `/`, every path without a file extension and every `.m
 
 The function only runs for `GET` and `HEAD`, and its config sets `onError: "bypass"`, so if it ever fails Netlify serves the static file as if it weren't there. To keep the function in your repository instead, pass `dir: "netlify/edge-functions"` and commit the file, but then regenerate it when you upgrade Agentside so its agent list stays current.
 
+### Browsers on .md URLs
+
+Pass `browserView: true` to `prerenderHtml` or `prerender` and to the CDN helper, and browsers that open a `.md` URL get the same [readable viewer](/negotiation#browsers-on-md-urls) that `handle` shows, while agents and `curl` keep getting raw markdown:
+
+```ts scripts/agentside.ts
+import { prerenderHtml, vercelRoutes } from "@usenotra/agentside/build";
+
+const siteUrl = "https://acme.dev";
+const pages = await prerenderHtml({ dir: "dist", siteUrl, browserView: true });
+
+await Bun.write("vercel.json", JSON.stringify(vercelRoutes(pages.map((page) => page.path), { siteUrl, browserView: true }), null, 2));
+```
+
+Vercel can't change a file at the edge, so `prerenderHtml` and `prerender` write the viewer as a static page next to each twin, `pricing.md.html` next to `pricing.md`. The routes send a `.md` request to it when `Accept` starts with `text/html`, doesn't mention markdown, and the user agent isn't a known agent. `prerenderHtml` never converts those files itself, so running it twice is safe. The viewer routes only cover the `paths` you pass to `vercelRoutes` or `applyVercelBuildOutput`, so a `.md` file you deploy yourself, such as `/CHANGELOG.md`, keeps serving as is. Without `paths`, `browserView` adds no routes.
+
+The Netlify edge function needs no extra files. With `writeNetlifyEdgeFunction({ browserView: true })` it builds the viewer from the `.md` file as it serves it, so you can leave `browserView` off `prerenderHtml` there. It only shows the viewer for `.md` files that exist; a missing one keeps Netlify's own 404.
+
+The viewer and the raw twin share one URL and differ by `Accept` and `User-Agent`, which `Vary` tells caches. Vercel and Netlify respect that. If you put a CDN in front that caches by URL alone and ignores `Vary`, leave `browserView` off or exclude `.md` URLs from its cache, or it could hand the viewer to an agent.
+
 ### Mixing static pages and handle
 
 `handle` serves markdown whenever `Accept` mentions `text/markdown`, which is exactly what the CDN rules do, so pages served by the CDN and pages rendered on demand make the same decision. CDN rules can't read q-values.

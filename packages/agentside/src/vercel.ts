@@ -6,12 +6,14 @@ import { Effect, Schema } from "effect";
 import { createAgentDetector } from "./agents.js";
 import { FileFailed, InvalidConfig } from "./errors.js";
 import type { AgentsOptions } from "./types.js";
+import { VIEWER_CSP } from "./viewer.js";
 
 export interface VercelRoutesOptions {
   /** The same agent options as `agentside({ agents })`, so static and on-demand pages detect the same user agents. */
   readonly agents?: AgentsOptions | false;
   readonly siteUrl?: string;
   readonly llms?: boolean;
+  readonly browserView?: boolean;
 }
 
 // Vercel header conditions take a regex without flags, so letters are matched in both cases by hand, the way
@@ -89,6 +91,33 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
     ?.filter((path) => path !== "/" && !paths.includes(`${path}/index`))
     .map((path) => path.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pagePattern = nested ? `(${nested.join("|")})` : "((?!.*\\.).*[^/])";
+  const viewerCondition = {
+    has: [{ type: "header", key: "accept", value: `^\\s*${caseless("text/html")}\\s*([;,].*)?$` }],
+    missing: [
+      { type: "header", key: "accept", value: `.*${caseless("markdown")}.*` },
+      { type: "header", key: "accept", value: `^\\s*${caseless("text/html")}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
+      ...(agentPattern ? [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(agentPattern)}).*` }] : []),
+    ],
+  };
+  const viewerAt = (src: string, page: string, dest: string) => ({
+    src,
+    ...viewerCondition,
+    dest,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      Vary: "Accept, User-Agent",
+      "X-Agentside-Variant": "control",
+      "X-Robots-Tag": "noindex",
+      "Content-Security-Policy": VIEWER_CSP,
+      Link: links(`<${origin}${page}>; rel="canonical"`),
+    },
+  });
+  const viewers = options.browserView
+    ? [
+        ...(paths?.includes("/") ? [viewerAt("^/index\\.md$", "/", "/index.md.html")] : []),
+        ...(nested && nested.length > 0 ? [viewerAt(`^/(${nested.join("|")})\\.md$`, "/$1", "/$1.md.html")] : []),
+      ]
+    : [];
   const redirect = (src: string, location: string) => ({ src, status: 308, headers: { Location: location } });
   const routes = [
     ...(!paths || paths.includes("/") ? [redirect("^/+\\.md$", "/index.md")] : []),
@@ -98,6 +127,7 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
         ? [redirect(`^/(${nested.join("|")})/+\\.md$`, "/$1.md")]
         : []),
     ...(indexParents && indexParents.length > 0 ? [redirect(`^/(${indexParents.join("|")})/+index\\.md$`, "/$1.md")] : []),
+    ...viewers,
     ...(!paths || paths.includes("/") ? [{ src: "^/index\\.md$", headers: markdownUrlAt("/"), continue: true }] : []),
     ...(!nested
       ? [{ src: "^/(?!index\\.md$)(.+)\\.md$", headers: markdownUrlAt("/$1"), continue: true }]

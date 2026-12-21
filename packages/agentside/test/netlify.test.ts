@@ -68,6 +68,7 @@ async function edge(module: EdgeModule, request: Request): Promise<Response> {
 beforeAll(async () => {
   modules.set("all", await load());
   modules.set("paths", await load(["/", "/pricing", "/about"], { siteUrl: "https://acme.dev/", llms: true }));
+  modules.set("viewer", await load(["/", "/pricing"], { siteUrl: "https://acme.dev", browserView: true }));
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (!active) throw new Error("fetch outside the edge function");
     return edge(active, new Request(input, init));
@@ -296,5 +297,32 @@ describe("netlifyEdgeFunction source", () => {
     } finally {
       process.chdir(cwd);
     }
+  });
+});
+
+describe("netlify browserView", () => {
+  test("a browser opening a .md URL gets the viewer, agents and curl get raw markdown", async () => {
+    const response = await get("viewer", "/pricing.md", { accept: HTML_ACCEPT, "user-agent": BROWSER });
+    const body = await response.text();
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("content-security-policy")).toStartWith("default-src 'none'");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(response.headers.get("link")).toBe('<https://acme.dev/pricing>; rel="canonical"');
+    expect(body).toContain("<title>Pricing</title>");
+    expect(body).toContain('<link rel="canonical" href="https://acme.dev/pricing">');
+
+    for (const headers of [{ accept: HTML_ACCEPT, "user-agent": GPTBOT }, { accept: "*/*", "user-agent": "curl/8.7.1" }]) {
+      const raw = await get("viewer", "/pricing.md", headers);
+      expect(raw.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+      expect(await raw.text()).toBe("# Pricing");
+    }
+    const off = await get("paths", "/pricing.md", { accept: HTML_ACCEPT, "user-agent": BROWSER });
+    expect(off.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+  });
+
+  test("HEAD gets the viewer headers without a body", async () => {
+    const response = await get("viewer", "/index.md", { accept: HTML_ACCEPT, "user-agent": BROWSER }, "HEAD");
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(await response.text()).toBe("");
   });
 });
