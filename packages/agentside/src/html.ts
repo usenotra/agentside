@@ -113,6 +113,12 @@ function wrap(marker: string, inner: string) {
   return `${leading}${marker}${trimmed}${marker}${trailing}`;
 }
 
+function emphasize(marker: "**" | "_", text: string) {
+  const wrapped = marker === "**" ? /^\*\*[\s\S]*\*\*$/ : /^(?:_[\s\S]*_|\*[^*][\s\S]*\*)$/;
+  if (wrapped.test(text)) return text;
+  return wrap(marker === "_" && text.includes("_") ? "*" : marker, text);
+}
+
 function inline(node: Node, context: Context): string {
   if (node.type === "text") return collapse(node.text).replace(/`/g, "\\`");
   if (node.type === "raw") return node.markdown;
@@ -341,11 +347,11 @@ function block(element: Element, context: Context): string[] {
       return label(element) ? callout(element, context) : blocks(element, context);
     case "summary": {
       const text = inlineText(element, context);
-      return text ? [wrap("**", text)] : [];
+      return text ? [emphasize("**", text)] : [];
     }
     case "figcaption": {
       const text = inlineText(element, context);
-      return text ? [wrap("_", text)] : [];
+      return text ? [emphasize("_", text)] : [];
     }
     default:
       return blocks(element, context);
