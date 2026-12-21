@@ -525,3 +525,54 @@ describe("edge cases", () => {
 test("an invalid route pattern fails at startup", () => {
   expect(() => agentside({ routes: { pricing: "# x" } })).toThrow(/must start with "\/"/);
 });
+
+describe("browserView", () => {
+  const page = { "/": "# Home", "/pricing": "# Pricing\n\nSee [plans](/plans) and [x](javascript:alert(1)).\n\n<script>alert(1)</script>" };
+  const browser = { accept: BROWSER_ACCEPT, "user-agent": BROWSER_UA };
+
+  test("a browser opening a .md URL gets an HTML page with the escaped markdown, a title and safe links", async () => {
+    const { response, body } = await handle({ routes: page, browserView: true }, get("/pricing.md", browser));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(response.headers.get("content-security-policy")).toStartWith("default-src 'none'");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+    expect(response.headers.get("link")).toBe('<https://example.com/pricing>; rel="canonical"');
+    expect(body).toContain("<title>Pricing</title>");
+    expect(body).toContain('<a href="/plans">/plans</a>');
+    expect(body).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(body).not.toContain("<script>");
+    expect(body).not.toContain('href="javascript:');
+    expect(body).toContain('<a href="/pricing">View page</a>');
+  });
+
+  test("agents, curl, explicit markdown and a disabled option keep raw markdown", async () => {
+    const requests = [
+      get("/pricing.md", { accept: BROWSER_ACCEPT, "user-agent": CLAUDE_CODE }),
+      get("/pricing.md", { accept: "*/*", "user-agent": "curl/8.7.1" }),
+      get("/pricing.md"),
+      get("/pricing.md", { accept: "text/html, text/markdown", "user-agent": BROWSER_UA }),
+    ];
+    for (const request of requests) {
+      const { response, body } = await handle({ routes: page, browserView: true }, request);
+      expect(isMarkdown(response)).toBe(true);
+      expect(body).toStartWith("# Pricing");
+    }
+    expect(isMarkdown((await handle({ routes: page }, get("/pricing.md", browser))).response)).toBe(true);
+  });
+
+  test("page URLs keep serving HTML to browsers", async () => {
+    const { body } = await handle({ routes: page, browserView: true }, get("/pricing", browser));
+    expect(body).toBe("<h1>html</h1>");
+  });
+
+  test("HEAD gets the viewer headers without a body, and a missing twin keeps its 404 status", async () => {
+    const head = await handle({ routes: page, browserView: true }, get("/pricing.md", browser, "HEAD"));
+    expect(head.response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(head.body).toBe("");
+    const missing = await handle({ browserView: true }, get("/blog/missing.md", browser));
+    expect(missing.response.status).toBe(404);
+    expect(missing.response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(missing.body).toContain("<title>Not found</title>");
+  });
+});

@@ -155,6 +155,10 @@ On Netlify, run `writeNetlifyEdgeFunction({ paths })` after the build. It writes
 
 `handle` serves markdown whenever `Accept` mentions `text/markdown` by default, the same rule as the CDN, so static and on-demand pages agree. Set `accept: "q-value"` for strict q-value negotiation when no CDN rules are involved.
 
+### Browsers on .md URLs
+
+A person who clicks a link to `/pricing.md` normally gets a file download or unstyled text. Set `browserView: true` on `agentside()`, or on `prerenderHtml` plus `vercelRoutes`, `applyVercelBuildOutput` or `writeNetlifyEdgeFunction`, and browsers get a readable page instead: the markdown exactly as agents read it, in light or dark mode, with shaded headings and code, clickable links, a link back to the HTML page and a `Content-Security-Policy` that blocks scripts. Agents, `curl` and any request that asks for `text/markdown` keep getting raw markdown from the same URL.
+
 ## Verify a deployment
 
 ```sh

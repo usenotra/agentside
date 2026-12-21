@@ -8,12 +8,14 @@ import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
 import { staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";
 import type { Agent, AgentsideConfig, PrerenderedPage, RemoteSource, RenderContext } from "./types.js";
+import { VIEWER_CSP, viewerPage, wantsViewer } from "./viewer.js";
 
 export { createAgentDetector, detectAgent, KNOWN_AGENTS, type AgentDetector } from "./agents.js";
 export { InvalidConfig, NotFound, PrerenderFailed, RemoteFailed, RenderFailed, SourceTimeout, FileFailed, type ServeError } from "./errors.js";
 export { fromHtml } from "./html-source.js";
 export { negotiateFormat } from "./negotiate.js";
 export { estimateTokens, normalizeUnicode, toMarkdownPath } from "./text.js";
+export { viewerPage, wantsViewer, type ViewerPage } from "./viewer.js";
 export type * from "./types.js";
 
 const SERVABLE_METHODS = new Set(["GET", "HEAD"]);
@@ -109,6 +111,15 @@ export function agentside(config: AgentsideConfig) {
       config.onError?.(error, path);
       return defaultNotFound(request, path);
     }
+  };
+
+  const viewer = async (request: Request, url: URL, path: string, response: Response) => {
+    const headers = new Headers(response.headers);
+    headers.set("Content-Type", "text/html; charset=utf-8");
+    headers.set("Content-Security-Policy", VIEWER_CSP);
+    headers.delete("X-Markdown-Tokens");
+    const body = request.method === "HEAD" ? null : viewerPage(await response.text(), { path, canonical: `${origin(request, url)}${path}` });
+    return new Response(body, { status: response.status, headers });
   };
 
   const errorCache = typeof config.cacheControl === "function" ? {} : NO_STORE;
@@ -255,7 +266,11 @@ export function agentside(config: AgentsideConfig) {
       if (matched.pattern.includes("[") && isReserved(pathname)) return next();
 
       if (pathname.endsWith(".md")) {
-        return render(request, url, pathname, false);
+        const agent = detect(request.headers.get("user-agent"));
+        const response = await render(request, url, pathname, false, agent);
+        return config.browserView && !agent && wantsViewer(request.headers.get("accept"))
+          ? viewer(request, url, toPagePath(pathname), response)
+          : response;
       }
 
       const accept = request.headers.get("accept");

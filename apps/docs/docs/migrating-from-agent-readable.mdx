@@ -51,7 +51,7 @@ Each field of `agent-readable.json` maps to an option of `prerenderHtml` or of t
 | `attribution` | No equivalent. Agentside adds no attribution to `llms.txt`. |
 | `userAgents` | `agents` on `vercelRoutes`, `applyVercelBuildOutput` and `writeNetlifyEdgeFunction`. See [User agents](#user-agents). |
 | `trailingSlash` | No equivalent. Agentside redirects `/pricing/.md` to `/pricing.md`, but trailing slash redirects for HTML pages are up to your host. |
-| `browserView: "pretty-markdown"` | No equivalent. `.md` URLs always return raw markdown. |
+| `browserView: "pretty-markdown"` | `browserView: true` on `prerenderHtml` and on `vercelRoutes`, `applyVercelBuildOutput` or `writeNetlifyEdgeFunction`. See [Browser view](#browser-view). |
 
 ### CLI
 
@@ -161,6 +161,32 @@ The script replaces the `vercel.json` that `setup-vercel` wrote, along with its 
 
 agent-readable compiled `redirects`, `headers` and `trailingSlash` from `vercel.json` into its artifact. Vercel rejects those keys next to `routes`, so write them as `routes` entries and merge them with the generated ones. If your framework adapter writes `.vercel/output` itself, call `applyVercelBuildOutput` instead and keep your `vercel.json`. See [Negotiating at the CDN](/static-sites#negotiating-at-the-cdn).
 
+### Browser view
+
+`browserView: true` replaces `browserView: "pretty-markdown"`. Pass it to `prerenderHtml` and to the CDN helper:
+
+```js scripts/agentside.mjs
+const pages = await prerenderHtml({ dir: "out", siteUrl, browserView: true });
+
+const routes = vercelRoutes(
+  pages.map((page) => page.path),
+  { siteUrl, llms: true, browserView: true }
+);
+```
+
+agent-readable wrote its viewer pages under `/_agent-readable/pretty-markdown/`. Agentside writes each one next to its twin, as `pricing.md.html`, so delete the old folder from your export if it's still there. On Netlify only `writeNetlifyEdgeFunction` needs the option, because the edge function builds the viewer from the `.md` file as it serves it.
+
+Agentside's viewer differs in a few ways:
+
+- It follows the visitor's light or dark mode instead of always being dark.
+- The `<title>` is the twin's first `#` heading instead of `Markdown`, and a header links back to the HTML page.
+- Links with an `http`, `https` or `mailto` URL are clickable, and headings, code fences, inline code, quotes, lists, table pipes and frontmatter are shaded. The markdown text itself stays exactly as agents read it.
+- The response sends a `Content-Security-Policy` that blocks scripts, images and forms, plus `X-Robots-Tag: noindex` and the canonical `Link`.
+- Known AI agents get raw markdown even when they send `Accept: text/html`, and the viewer only answers an `Accept` that starts with `text/html`. agent-readable showed it for any `Accept` that listed `text/html` with a non-zero q-value.
+- Static `.md` URLs keep your host's `Cache-Control` and rely on `Vary: Accept, User-Agent`. agent-readable turned shared caching off for them.
+
+At runtime, pass `browserView: true` to `agentside()`. See [Browsers on .md URLs](/negotiation#browsers-on-md-urls).
+
 ### Netlify
 
 Set the build command and publish folder back to your own export, then write the edge function from the same script:
@@ -238,7 +264,7 @@ As with agent-readable, an override only replaces a page that exists in the expo
 | `cacheControl`, a string or `(context) => string \| null` | `cacheControl`, a string or `({ path, status, variant }) => string \| undefined`. With a string, 404 and 503 responses get `no-store`. A function gets the `status` and decides for those too. The function is synchronous. |
 | `notFound`, a string or `(context) => string` | `notFound`, a string or `({ path, request }) => string`. Only explicit `.md` requests see it. |
 | `attribution` | No equivalent |
-| `browserView: "pretty-markdown"` | No equivalent |
+| `browserView: "pretty-markdown"` | `browserView: true`. See [Browser view](#browser-view). |
 | `createNodeMarkdownHandler(options, next)` | No equivalent. See the [framework guides](/frameworks). |
 
 ### Next.js
@@ -467,5 +493,6 @@ A negotiated request is one that Agentside answered with markdown because of the
 - [Variants](/variants) serve different twins to different agents and `onServe` reports each exposure.
 - A [render cache](/caching) with a TTL, deduplicated renders and no caching of failures.
 - [Typed errors](/error-handling#typed-errors), `onError`, and the raw Effect program through `@usenotra/agentside/effect`.
+- A [browser view](/negotiation#browsers-on-md-urls) for `.md` URLs that follows light and dark mode, links back to the page, makes links clickable and sends a strict `Content-Security-Policy`.
 - [Frontmatter](/static-sites#frontmatter) with the page's title, description and URL on static twins.
 - One handler for every framework, so the same twins work in Astro, SvelteKit, Nuxt, Next.js, TanStack Start, Hono, Workers and Bun. See the [framework guides](/frameworks).

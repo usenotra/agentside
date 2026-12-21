@@ -8,6 +8,7 @@ import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
 import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
 import { base, llmsFullTxt, llmsTxt } from "./llms.js";
 import { normalizeUnicode, staticRoutePaths, toMarkdownPath } from "./text.js";
+import { viewerPage } from "./viewer.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
 
 const CONCURRENCY = 16;
@@ -34,7 +35,7 @@ const listHtml = Effect.fn("Agentside.listHtml")(function* (dir: string) {
     try: () => readdir(dir, { recursive: true }),
     catch: (cause) => new FileFailed({ path: dir, operation: "list", cause }),
   });
-  return files.filter((file) => file.endsWith(".html") && !/(^|[\\/])(404|500)\.html$/.test(file));
+  return files.filter((file) => file.endsWith(".html") && !file.endsWith(".md.html") && !/(^|[\\/])(404|500)\.html$/.test(file));
 });
 
 export function describeError(error: { readonly _tag: string; readonly message?: string; readonly path?: string; readonly cause?: unknown }) {
@@ -60,6 +61,13 @@ function frontmatter(fields: Readonly<Record<string, string>>) {
   return `---\n${lines.join("\n")}\n---\n\n`;
 }
 
+export function viewerFile(outDir: string, path: string) {
+  return join(outDir, `${toMarkdownPath(path)}.html`);
+}
+
+const writeViewer = (outDir: string, path: string, markdown: string, siteUrl: string | undefined) =>
+  writeText(viewerFile(outDir, path), viewerPage(markdown, { path, canonical: `${base(siteUrl)}${path}` }));
+
 function isExcluded(path: string, exclude: readonly string[]) {
   return exclude.some((prefix) => path === prefix || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
 }
@@ -75,7 +83,10 @@ export const prerender = Effect.fn("Agentside.prerender")(function* (config: Age
       service.serve(path, new Request(`${siteUrl}${path}`), null).pipe(
         Effect.flatMap((served) => {
           const file = join(options.outDir, toMarkdownPath(path));
-          return writeText(file, served.body).pipe(Effect.as({ written: file }));
+          return writeText(file, served.body).pipe(
+            Effect.andThen(options.browserView ? writeViewer(options.outDir, path, served.body, options.siteUrl) : Effect.void),
+            Effect.as({ written: file })
+          );
         }),
         Effect.catchTag("NotFound", () => Effect.succeed({ skipped: path })),
         Effect.result,
@@ -114,6 +125,7 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
       ? frontmatter({ title: text(meta.title), description: text(meta.description), url: `${base(options.siteUrl)}${path}` })
       : "";
     yield* writeText(join(outDir, toMarkdownPath(path)), header + markdown);
+    if (options.browserView) yield* writeViewer(outDir, path, header + markdown, options.siteUrl);
     return { path, ...meta, markdown } satisfies PrerenderedPage;
   });
 

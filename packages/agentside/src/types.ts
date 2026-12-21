@@ -104,6 +104,7 @@ export interface AgentsideConfig {
    */
   readonly noindex?: boolean;
   readonly linkHeader?: boolean;
+  readonly browserView?: boolean;
   readonly normalize?: boolean;
   readonly notFound?: string | ((context: NotFoundContext) => string);
   readonly accept?: "q-value" | "contains";
@@ -139,6 +140,7 @@ export interface PrerenderHtmlOptions extends HtmlToMarkdownOptions {
   readonly normalize?: boolean;
   readonly includeNoindex?: boolean;
   readonly frontmatter?: boolean;
+  readonly browserView?: boolean;
 }
 
 export interface LlmsLink {
@@ -168,6 +170,7 @@ export interface PrerenderOptions {
   readonly outDir: string;
   readonly paths?: readonly string[];
   readonly siteUrl?: string;
+  readonly browserView?: boolean;
 }
 
 export interface PrerenderResult {

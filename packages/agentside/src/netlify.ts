@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { FileFailed } from "./errors.js";
 import { MARKDOWN_ACCEPTED } from "./negotiate.js";
 import { cdnAgentPattern, type VercelRoutesOptions } from "./vercel.js";
+import { VIEWER_CSP, viewerPage, wantsViewer } from "./viewer.js";
 
 export type NetlifyEdgeFunctionOptions = VercelRoutesOptions;
 
@@ -21,13 +22,15 @@ interface EdgeSettings {
   readonly pages: readonly string[] | null;
   readonly origin: string;
   readonly llms: boolean;
+  readonly viewer: boolean;
+  readonly csp: string;
 }
 
 interface EdgeContext {
   readonly next: () => Promise<Response>;
 }
 
-function createHandler(settings: EdgeSettings) {
+function createHandler(settings: EdgeSettings, render: typeof viewerPage, browser: typeof wantsViewer) {
   const TWIN_REQUEST = "X-Agentside-Twin";
   const accept = new RegExp(settings.accept, "i");
   const agents = settings.agents === null ? null : new RegExp(settings.agents, "i");
@@ -86,6 +89,23 @@ function createHandler(settings: EdgeSettings) {
       if (request.headers.has(TWIN_REQUEST) || (pages && !pages.has(page))) return undefined;
       const response = await context.next();
       if (!response.ok) return response;
+      const isAgent = agents !== null && agents.test(request.headers.get("user-agent") ?? "");
+      if (settings.viewer && !isAgent && browser(request.headers.get("accept"))) {
+        const markdown = request.method === "HEAD" ? "" : await response.text();
+        const headers = new Headers(response.headers);
+        headers.delete("Content-Length");
+        headers.delete("ETag");
+        const viewed = new Response(request.method === "HEAD" ? null : render(markdown, { path: page, canonical: `${settings.origin}${page}` }), {
+          status: response.status,
+          headers,
+        });
+        return withHeaders(viewed, {
+          ...markdownHeaders(page),
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": settings.csp,
+          "X-Robots-Tag": "noindex",
+        });
+      }
       return withHeaders(response, { ...markdownHeaders(page), "X-Robots-Tag": "noindex" });
     }
 
@@ -122,6 +142,8 @@ export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyE
     pages,
     origin: (options.siteUrl ?? "").replace(/\/+$/, ""),
     llms: options.llms ?? false,
+    viewer: options.browserView ?? false,
+    csp: VIEWER_CSP,
   };
   const nested = pages?.filter((page) => page !== "/").map((page) => escapeRegex(page.slice(1)));
   const root = !pages || pages.includes("/");
@@ -133,7 +155,7 @@ export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyE
   const config = { pattern, method: ["GET", "HEAD"], onError: "bypass" };
   return [
     `const createHandler = ${createHandler.toString()};`,
-    `export default createHandler(${JSON.stringify(settings)});`,
+    `export default createHandler(${JSON.stringify(settings)}, ${viewerPage.toString()}, ${wantsViewer.toString()});`,
     `export const config = ${JSON.stringify(config)};`,
     "",
   ].join("\n");
