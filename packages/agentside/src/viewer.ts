@@ -53,12 +53,15 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
     }
     const fenceMarker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence !== null) {
-      if (fenceMarker && fenceMarker[0] === fence[0] && fenceMarker.length >= fence.length && line.trim() === fenceMarker) fence = null;
+      if (fenceMarker && fenceMarker[0] === fence[0] && fenceMarker.length >= fence.length && line.trim() === fenceMarker) {
+        fence = null;
+        return `<span class="c ce">${escape(line)}</span>`;
+      }
       return `<span class="c">${escape(line)}</span>`;
     }
     if (fenceMarker) {
       fence = fenceMarker;
-      return `<span class="c">${escape(line)}</span>`;
+      return `<span class="c cs">${escape(line)}</span>`;
     }
     const heading = /^(#{1,6})(\s.*)?$/.exec(line);
     if (heading) {
@@ -84,7 +87,7 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
     "pre{margin:0;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}",
     "a{color:var(--accent);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 40%,transparent);text-underline-offset:3px}a:hover{text-decoration-color:var(--accent)}",
     ".m{color:var(--dim)}.h{font-weight:700}.h1{font-size:1.25em}.h2{font-size:1.1em}",
-    ".c{display:inline-block;width:100%;background:var(--code);padding:0 8px}.q{color:var(--quote)}.k{background:var(--code);border-radius:4px}",
+    ".c{display:inline-block;width:100%;background:var(--code);padding:0 12px}.cs{padding-top:8px;border-radius:6px 6px 0 0}.ce{padding-bottom:8px;border-radius:0 0 6px 6px}.q{color:var(--quote)}.k{background:var(--code);border-radius:4px}",
     "::selection{background:color-mix(in srgb,var(--accent) 25%,transparent)}",
   ].join("");
 
@@ -101,7 +104,7 @@ export function viewerPage(markdown: string, page: ViewerPage): string {
     `<style>${style}</style>`,
     "</head>",
     "<body>",
-    `<header><span><b>Markdown</b> · ${escape(path === "/" ? "/index.md" : `${path}.md`)}</span><a href="${escape(path)}">View page</a></header>`,
+    `<header><span><b>${escape(path === "/" ? "/index.md" : `${path}.md`)}</b></span><a href="${escape(path)}">View page</a></header>`,
     `<main><pre>${lines.join("\n")}</pre></main>`,
     "</body>",
     "</html>",

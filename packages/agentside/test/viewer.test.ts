@@ -9,7 +9,8 @@ describe("viewerPage", () => {
     const markdown = '---\n# draft\ntitle: "x"\n---\n\n```sh\n# not a title\n```\n\n## Section\n\n# Getting started\n\n# Later\n';
     const html = viewerPage(markdown, page);
     expect(html).toContain("<title>Getting started</title>");
-    expect(html).toContain('<span class="c"># not a title</span>');
+    expect(html).toContain('<span class="c cs">```sh</span>\n<span class="c"># not a title</span>\n<span class="c ce">```</span>');
+    expect(html).toContain("<header><span><b>/docs.md</b></span>");
     expect(viewerPage("no heading", page)).toContain("<title>/docs</title>");
   });
 
