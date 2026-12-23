@@ -85,14 +85,13 @@ export function agentside(config: AgentsideConfig) {
   const llms = config.llms || null;
   const origin = (request: Request, url?: URL) => (config.siteUrl ?? (url ?? new URL(request.url)).origin).replace(/\/+$/, "");
 
-  // Next.js rejects a relative Location from its proxy. It drops the request's own origin again, except in some
-  // self-hosted middleware.ts setups, where an absolute one would send the visitor to localhost. `null` means
-  // there is no safe address to redirect to.
+  // Next.js rejects a relative Location from its proxy and drops the request's own origin again. A self-hosted
+  // middleware.ts that sees localhost can't count on that, so it only redirects to siteUrl, and only when the
+  // visitor asked for another host. `null` means there is no safe address to redirect to.
   const redirectLocation = (request: Request, url: URL, path: string) => {
     if (!("sourcePage" in request)) return path;
-    const internal =
-      String(request.sourcePage).endsWith("middleware") && url.hostname === "localhost" && request.headers.get("host") !== url.host;
-    const base = internal ? config.siteUrl : url.origin;
+    const local = String(request.sourcePage).endsWith("middleware") && url.hostname === "localhost";
+    const base = !local ? url.origin : request.headers.get("host") !== url.host ? config.siteUrl : undefined;
     return base ? new URL(path, base).href : null;
   };
 

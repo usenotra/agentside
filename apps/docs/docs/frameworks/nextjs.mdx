@@ -61,7 +61,7 @@ export const agentsideConfig: AgentsideConfig = {
 export const twins = agentside(agentsideConfig);
 ```
 
-Set `siteUrl`: a self-hosted Next.js can give the proxy an internal address such as `localhost:3000`, which would otherwise end up in canonical links and `llms.txt`. With `middleware.ts` on a self-hosted server it matters for redirects too: Next.js can hide the public address from the middleware, so without `siteUrl` Agentside answers `/pricing/.md` with the markdown instead of redirecting it to `/pricing.md`.
+Set `siteUrl`: a self-hosted Next.js can give the proxy an internal address such as `localhost:3000`, which would otherwise end up in canonical links and `llms.txt`. With `middleware.ts` on a self-hosted server it matters for redirects too: Next.js can hide the public address from the middleware, so without `siteUrl`, or behind a proxy that rewrites `Host` to `localhost`, Agentside answers `/pricing/.md` with the markdown instead of redirecting it to `/pricing.md`.
 
 Pages that Next.js serves statically still pass through the proxy on every request, so negotiation works for them too.
 

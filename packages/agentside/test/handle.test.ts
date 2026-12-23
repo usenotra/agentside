@@ -351,18 +351,19 @@ describe("trailing slash redirects", () => {
   test("middleware.ts on a localhost-bound server never redirects a visitor to localhost", async () => {
     const middleware = (host: string, path = "/pricing/.md") =>
       Object.assign(new Request(`http://localhost:3000${path}`, { headers: { host } }), { sourcePage: "/middleware" });
-    for (const path of ["/pricing/.md", "/pricing/index.md"]) {
-      const { response, body } = await handle({}, middleware("app.internal:3000", path));
-      expect(response.status).toBe(200);
-      expect(response.headers.get("location")).toBeNull();
-      expect(body).toBe("# Pricing");
-    }
-    expect(await location(middleware("localhost:3000"))).toBe("http://localhost:3000/pricing.md");
     const config = { siteUrl: "https://acme.dev" };
+    // A reverse proxy can rewrite Host to localhost, so that case can't be told apart from a local visit.
+    for (const [host, options] of [["app.internal:3000", {}], ["localhost:3000", {}], ["localhost:3000", config]] as const) {
+      for (const path of ["/pricing/.md", "/pricing/index.md"]) {
+        const { response, body } = await handle(options, middleware(host, path));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("location")).toBeNull();
+        expect(body).toBe("# Pricing");
+      }
+    }
     for (const host of ["acme.dev", "127.0.0.1:3000", "app.internal:3000"]) {
       expect(await location(middleware(host), config)).toBe("https://acme.dev/pricing.md");
     }
-    expect(await location(middleware("localhost:3000"), config)).toBe("http://localhost:3000/pricing.md");
   });
 
   test("any other request keeps a path, so an internal host never reaches the visitor", async () => {
