@@ -1,4 +1,4 @@
-import { type Element, find, findAll, hasClass, type Node, parse, remove, textContent } from "./dom.js";
+import { descendants, type Element, find, findAll, hasClass, type Node, parse, remove, textContent } from "./dom.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
 
 export type { HtmlToMarkdownOptions } from "./types.js";
@@ -27,11 +27,22 @@ function isAriaTable(element: Element) {
   return role === "table" || role === "grid";
 }
 
-function isCard(element: Element) {
-  if (element.tag !== "a" || !textContent(element).trim()) return false;
+const cards = new WeakMap<Element, boolean>();
+
+function isCard(element: Element): boolean {
+  if (element.tag !== "a") return false;
+  const cached = cards.get(element);
+  if (cached !== undefined) return cached;
+  const result = hasCardLayout(element);
+  cards.set(element, result);
+  return result;
+}
+
+function hasCardLayout(element: Element) {
+  if (!textContent(element).trim()) return false;
   let spans = 0;
   let flowing = false;
-  for (const child of findAll(element, () => true)) {
+  for (const child of descendants(element)) {
     if (CARD_BLOCKS.has(child.tag)) return true;
     if (child.tag !== "span") continue;
     spans++;
@@ -163,7 +174,7 @@ function inline(node: Node, context: Context): string {
     }
     case "a": {
       const inner = children();
-      const text = inner.replace(/\s*\n\s*/g, " ").trim();
+      const text = inner.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run)).trim();
       const href = url(node.attrs["href"], context);
       if (!href || !text) return inner;
       const leading = /^\s/.test(inner) ? " " : "";
@@ -501,16 +512,26 @@ function select(document: Element, selector: string | undefined) {
   return undefined;
 }
 
+function replaceBeforeLink(markdown: string, pattern: RegExp) {
+  let close = -1;
+  return markdown.replace(pattern, (match, before: string, offset: number) => {
+    const start = offset + match.length;
+    if (close < start) {
+      const next = markdown.indexOf("]", start);
+      close = next === -1 ? markdown.length : next;
+    }
+    return markdown[close + 1] === "(" ? `${before} [` : match;
+  });
+}
+
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}): string {
   const document = parse(html);
   const root = select(document, options.selector) ?? document;
   const excludes = (options.excludeSelectors ?? []).flatMap(selectorList);
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
   prepare(root, (element) => excludes.some((matches) => matches(element)));
-  let markdown = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false })
-    .join("\n\n")
-    .replace(/\)\[(?=[^\]]*\]\()/g, ") [")
-    .replace(/(\S)\[ +(?=[^\]]*\]\()/g, "$1 [");
+  const converted = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false }).join("\n\n");
+  let markdown = replaceBeforeLink(replaceBeforeLink(converted, /(\))\[/g), /(\S)\[ +/g);
 
   if (!hasHeading && options.title !== false) {
     const title = find(document, (node) => node.tag === "h1") ?? find(document, (node) => node.tag === "title");

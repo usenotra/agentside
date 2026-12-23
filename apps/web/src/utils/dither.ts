@@ -8,6 +8,7 @@ export function startDither(canvas: HTMLCanvasElement, reduceMotion: boolean) {
   let height = 0;
   let image: ImageData | null = null;
   let visible = false;
+  let running = false;
   let last = 0;
 
   function draw(now: number) {
@@ -40,7 +41,10 @@ export function startDither(canvas: HTMLCanvasElement, reduceMotion: boolean) {
   }
 
   function tick(now: number) {
-    if (!visible) return;
+    if (!visible) {
+      running = false;
+      return;
+    }
     if (now - last >= DITHER_FRAME_MS) {
       last = now;
       draw(now);
@@ -51,8 +55,9 @@ export function startDither(canvas: HTMLCanvasElement, reduceMotion: boolean) {
   new ResizeObserver(resize).observe(canvas);
   if (reduceMotion) return;
   new IntersectionObserver(([entry]) => {
-    const wasVisible = visible;
     visible = entry.isIntersecting;
-    if (visible && !wasVisible) requestAnimationFrame(tick);
+    if (!visible || running) return;
+    running = true;
+    requestAnimationFrame(tick);
   }).observe(canvas);
 }

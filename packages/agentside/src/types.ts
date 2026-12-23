@@ -41,6 +41,7 @@ export interface RemoteSource {
   readonly _tag: "remote";
   readonly url: string | ((context: RenderContext) => string);
   readonly headers?: Readonly<Record<string, string>>;
+  readonly origins?: readonly string[];
 }
 
 export interface HtmlSource extends HtmlToMarkdownOptions {

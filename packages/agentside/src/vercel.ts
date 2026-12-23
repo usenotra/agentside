@@ -122,7 +122,7 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
   const routes = [
     ...(!paths || paths.includes("/") ? [redirect("^/+\\.md$", "/index.md")] : []),
     ...(!nested
-      ? [redirect("^/(.+?)/+\\.md$", "/$1.md")]
+      ? [redirect("^/+([^/\\\\].*?)/+\\.md$", "/$1.md")]
       : nested.length > 0
         ? [redirect(`^/(${nested.join("|")})/+\\.md$`, "/$1.md")]
         : []),
