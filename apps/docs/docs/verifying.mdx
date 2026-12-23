@@ -36,7 +36,7 @@ It exits with `1` when any check fails, so it can gate a deploy in CI. Warnings 
 | --- | --- |
 | `html` | Fails when a browser request for the page doesn't get a `200` `text/html` response with an HTML body. |
 | `alternate` | Warns when the HTML has neither a `Link: rel="alternate"` header nor a `<link rel="alternate" type="text/markdown">` tag pointing to the twin. |
-| `vary` | Fails when the HTML is missing `Vary: Accept`, since a CDN could then cache markdown and serve it to browsers. Warns when only `User-Agent` is missing. |
+| `vary` | Fails when the HTML is missing `Vary: Accept`, since a CDN could then cache markdown and serve it to browsers. Warns when only `User-Agent` is missing. The [Next.js App Router](/frameworks/nextjs#vary-on-the-app-router) drops this header. |
 | `markdown` | Fails when the `.md` URL doesn't return a non-empty `200` `text/markdown` or `text/x-markdown` body, or returns an HTML document. |
 | `canonical` | Warns when the twin has no `Link: rel="canonical"` header pointing back to the page. |
 | `accept` | Fails when `Accept: text/markdown` on the page URL doesn't return markdown. Warns when it returns different markdown than the `.md` URL. |

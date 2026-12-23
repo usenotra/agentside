@@ -233,6 +233,26 @@ describe("netlify trailing slash twins", () => {
   });
 });
 
+describe("netlify redirects stay on the site", () => {
+  test("leading slashes never redirect to another host without paths", async () => {
+    for (const path of ["//evil.com/.md", "///evil.com//.md", "/\\evil.com/.md"]) {
+      const response = await modules.get("all")!.default(new Request(`https://acme.dev${path}`), {
+        next: async () => new Response("next"),
+      });
+      expect(response?.headers.get("location")).toBe("/evil.com.md");
+    }
+  });
+
+  test("a negotiated request on a double slash path is left alone", async () => {
+    for (const path of ["//evil", "//evil/", "/\\evil"]) {
+      const response = await modules.get("all")!.default(new Request(`https://acme.dev${path}`, { headers: { accept: "text/markdown" } }), {
+        next: async () => new Response("next"),
+      });
+      expect(response).toBeUndefined();
+    }
+  });
+});
+
 describe("netlify edge function without its config", () => {
   const direct = (name: string, path: string, headers: Record<string, string> = {}) =>
     modules.get(name)!.default(new Request(`https://acme.dev${path}`, { headers }), {

@@ -332,6 +332,64 @@ describe("trailing slash twins", () => {
   });
 });
 
+describe("trailing slash redirects", () => {
+  const catchAll = { "/": "# Home", "/[...path]": "# Page" } satisfies AgentsideConfig["routes"];
+  const nextRequest = (url: string) => Object.assign(new Request(url), { nextUrl: new URL(url), sourcePage: "/proxy" });
+  const location = async (request: Request, config: Partial<AgentsideConfig> = {}) =>
+    (await handle(config, request)).response.headers.get("location") ?? "";
+
+  test("a Next.js proxy request gets an absolute Location on its own origin, which Next.js needs", async () => {
+    for (const [path, target] of [
+      ["/.md", "/index.md"],
+      ["/pricing/.md?ref=a&q=%20b", "/pricing.md?ref=a&q=%20b"],
+      ["/pricing/index.md", "/pricing.md"],
+    ]) {
+      expect(await location(nextRequest(`http://localhost:3000${path}`), { siteUrl: "https://acme.dev" })).toBe(`http://localhost:3000${target}`);
+    }
+  });
+
+  test("middleware.ts on a localhost-bound server never redirects a visitor to localhost", async () => {
+    const middleware = (host: string, path = "/pricing/.md") =>
+      Object.assign(new Request(`http://localhost:3000${path}`, { headers: { host } }), { sourcePage: "/middleware" });
+    const config = { siteUrl: "https://acme.dev" };
+    // A reverse proxy can rewrite Host to localhost, so that case can't be told apart from a local visit.
+    for (const [host, options] of [["app.internal:3000", {}], ["localhost:3000", {}], ["localhost:3000", config]] as const) {
+      for (const path of ["/pricing/.md", "/pricing/index.md"]) {
+        const { response, body } = await handle(options, middleware(host, path));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("location")).toBeNull();
+        expect(body).toBe("# Pricing");
+      }
+    }
+    for (const host of ["acme.dev", "127.0.0.1:3000", "app.internal:3000"]) {
+      expect(await location(middleware(host), config)).toBe("https://acme.dev/pricing.md");
+    }
+  });
+
+  test("any other request keeps a path, so an internal host never reaches the visitor", async () => {
+    const url = "http://app.internal:3000/pricing/.md?ref=a";
+    const routeHandlerRequest = Object.assign(new Request(url), { nextUrl: new URL(url) });
+    for (const request of [new Request(url), routeHandlerRequest]) {
+      expect(await location(request, { siteUrl: "https://acme.dev" })).toBe("/pricing.md?ref=a");
+    }
+  });
+
+  test("the alternate Link of a double slash path stays on the site", async () => {
+    const { response } = await handle({ routes: catchAll }, get("//evil.com", { accept: BROWSER_ACCEPT }));
+    expect(response.headers.get("link")).toBe('</evil.com.md>; rel="alternate"; type="text/markdown"');
+  });
+
+  test("leading slashes never redirect to another site, with a catch-all route", async () => {
+    for (const path of ["//evil.com/.md", "///evil.com//.md", "/\\evil.com/.md", "//evil.com/index.md"]) {
+      for (const request of [new Request(`https://example.com${path}`), nextRequest(`https://example.com${path}`)]) {
+        const target = await location(request, { routes: catchAll });
+        expect(target).not.toBe("");
+        expect(new URL(target, "https://example.com").href).toBe("https://example.com/evil.com.md");
+      }
+    }
+  });
+});
+
 describe("cacheControl as a function", () => {
   test("gets the path, status and variant of every markdown response, and undefined keeps the default", async () => {
     const seen: string[] = [];

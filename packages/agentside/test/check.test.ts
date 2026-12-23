@@ -128,6 +128,29 @@ describe("check catches broken deployments", () => {
     expect(status(report, "markdown")).toBe("fail");
   });
 
+  test("a missing Vary still fails on the Next.js App Router and says what to do", async () => {
+    const md = agentside({ routes });
+    const vary = async (value: string) => {
+      const report = await check(
+        "https://acme.test/pricing",
+        via(async (request) => {
+          const response = await md.handle(request, async () => new Response(pageHtml("Pricing"), { headers: { "Content-Type": "text/html" } }));
+          if (response.headers.get("content-type") === "text/html") response.headers.set("vary", value);
+          return response;
+        })
+      );
+      expect(report.ok).toBe(false);
+      return report.pages[0]?.checks.find((result) => result.name === "vary");
+    };
+    const next = await vary("rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding");
+    expect(next?.status).toBe("fail");
+    expect(next?.message).toContain("Next.js App Router");
+    expect(next?.message).toContain("https://useagentside.com/docs/frameworks/nextjs#vary-on-the-app-router");
+    const other = await vary("Accept-Encoding");
+    expect(other?.status).toBe("fail");
+    expect(other?.message).not.toContain("Next.js");
+  });
+
   test("a page without a heading or title warns instead of matching", async () => {
     const md = agentside({ routes });
     const report = await check(

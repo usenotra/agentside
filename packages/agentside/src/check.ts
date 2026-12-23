@@ -67,6 +67,9 @@ function varies(response: Fetched, name: string) {
     });
 }
 
+const NEXT_APP_ROUTER_VARY =
+  ". The Next.js App Router replaces any Vary set by proxy.ts, middleware.ts or next.config headers(). If a shared cache sits in front of Next.js, add Accept and User-Agent to its cache key or keep it from storing these pages: https://useagentside.com/docs/frameworks/nextjs#vary-on-the-app-router";
+
 function describe(response: Fetched) {
   return `${response.status} ${mediaType(response) || "no content-type"}`;
 }
@@ -131,7 +134,8 @@ function checkPage(
         ? pass("alternate", `HTML links to ${markdownPath}`)
         : warn("alternate", `HTML at ${path} has no Link rel="alternate" header or <link> tag pointing to ${markdownPath}`)
     );
-    if (!varies(html.value, "Accept")) checks.push(fail("vary", `HTML at ${path} is missing Vary: Accept, so caches can serve markdown to browsers`));
+    const next = varies(html.value, "Next-Router-State-Tree") ? NEXT_APP_ROUTER_VARY : "";
+    if (!varies(html.value, "Accept")) checks.push(fail("vary", `HTML at ${path} is missing Vary: Accept, so caches can serve markdown to browsers${next}`));
     else if (!varies(html.value, "User-Agent")) checks.push(warn("vary", `HTML at ${path} is missing Vary: User-Agent, so caches can mix up agents and browsers`));
     else checks.push(pass("vary", "HTML varies on Accept and User-Agent"));
   }

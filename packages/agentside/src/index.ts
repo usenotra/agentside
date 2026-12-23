@@ -85,6 +85,16 @@ export function agentside(config: AgentsideConfig) {
   const llms = config.llms || null;
   const origin = (request: Request, url?: URL) => (config.siteUrl ?? (url ?? new URL(request.url)).origin).replace(/\/+$/, "");
 
+  // Next.js rejects a relative Location from its proxy and drops the request's own origin again. A self-hosted
+  // middleware.ts that sees localhost can't count on that, so it only redirects to siteUrl, and only when the
+  // visitor asked for another host. `null` means there is no safe address to redirect to.
+  const redirectLocation = (request: Request, url: URL, path: string) => {
+    if (!("sourcePage" in request)) return path;
+    const local = String(request.sourcePage).endsWith("middleware") && url.hostname === "localhost";
+    const base = !local ? url.origin : request.headers.get("host") !== url.host ? config.siteUrl : undefined;
+    return base ? new URL(path, base).href : null;
+  };
+
   const twinRedirect = (pathname: string) => {
     const slash = /^(.*?)\/+\.md$/.exec(pathname);
     if (slash) {
@@ -248,7 +258,8 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
       }
       const url = new URL(request.url);
-      const { pathname, search } = url;
+      const { search } = url;
+      let { pathname } = url;
       if (isSkipped(pathname)) return next();
 
       if (llms && (pathname === "/llms.txt" || pathname === "/llms-full.txt")) {
@@ -257,7 +268,9 @@ export function agentside(config: AgentsideConfig) {
 
       const canonicalTwin = twinRedirect(pathname);
       if (canonicalTwin !== null) {
-        return new Response(null, { status: 308, headers: { Location: `${canonicalTwin}${search}` } });
+        const location = redirectLocation(request, url, `${canonicalTwin.replace(/^\/{2,}/, "/")}${search}`);
+        if (location !== null) return new Response(null, { status: 308, headers: { Location: location } });
+        pathname = canonicalTwin;
       }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.
@@ -296,7 +309,7 @@ export function agentside(config: AgentsideConfig) {
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname)}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: [`<${toMarkdownPath(pathname).replace(/^\/{2,}/, "/")}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },
