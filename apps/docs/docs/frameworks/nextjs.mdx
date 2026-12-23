@@ -43,7 +43,7 @@ export const config = {
 };
 ```
 
-`NextRequest` extends the fetch `Request`, so it can be passed straight to `handle`. For HTML pages Agentside adds `Link` and `Vary` to the `NextResponse.next()` response and Next.js merges those headers into the rendered page.
+`NextRequest` extends the fetch `Request`, so it can be passed straight to `handle`. For HTML pages Agentside adds `Link` and `Vary` to the `NextResponse.next()` response. Next.js merges `Link` into the rendered page, but `Vary` only reaches Pages Router pages. See [Vary on the App Router](#vary-on-the-app-router).
 
 ```ts lib/agentside.ts
 import { agentside, type AgentsideConfig } from "@usenotra/agentside";
@@ -55,12 +55,48 @@ export const agentsideConfig: AgentsideConfig = {
     "/": "# Acme\n\nAcme sends invoices your customers actually pay.",
     "/blog/[slug]": async ({ params }) => (await getPost(params.slug))?.markdown ?? null,
   },
+  siteUrl: "https://acme.dev",
 };
 
 export const twins = agentside(agentsideConfig);
 ```
 
+Set `siteUrl`: a self-hosted Next.js can give the proxy an internal address such as `localhost:3000`, which would otherwise end up in canonical links and `llms.txt`.
+
 Pages that Next.js serves statically still pass through the proxy on every request, so negotiation works for them too.
+
+## Vary on the App Router
+
+The App Router writes its own `Vary` on every page it renders, prerendered or dynamic. That replaces any `Vary` set in `proxy.ts`, `middleware.ts` or `headers()` in `next.config.ts` ([vercel/next.js#85999](https://github.com/vercel/next.js/issues/85999)), so Agentside can't add it and `agentside check` fails `vary` on those pages. Pages Router pages and markdown responses keep their `Vary`.
+
+Whether this matters depends on what caches your pages:
+
+- **Vercel, or `next start` with no shared cache in front.** There is nothing to do. The proxy runs before the cache on every request and picks HTML or markdown each time. `check` still reports the missing header.
+- **A shared cache in front of Next.js**, such as a CDN, nginx or Varnish. A page URL can answer with HTML or markdown, and the cache can't tell them apart from the HTML response. It can give an agent cached HTML. A cache that ignores `Vary` can also give a browser cached markdown, whatever headers the HTML has. Cloudflare ignores `Vary` unless a [Cache Rule configures it](https://developers.cloudflare.com/cache/concepts/vary/).
+
+With a shared cache, add `Accept` and `User-Agent` to its cache key. If you can't, keep it from storing your pages and the markdown served on their URLs:
+
+```ts proxy.ts
+export async function proxy(request: NextRequest) {
+  const response = await twins.handle(request, async () => NextResponse.next());
+  // Only your own pages that have a twin get both of these headers.
+  if (response.headers.has("x-middleware-next") && response.headers.has("vary")) {
+    response.headers.set("Cache-Control", "private, no-cache");
+  }
+  return response;
+}
+```
+
+```ts lib/agentside.ts
+export const agentsideConfig: AgentsideConfig = {
+  routes,
+  cacheControl: "private, no-store",
+};
+```
+
+Turning off caching for the markdown alone keeps markdown away from browsers, but agents can still get a cached HTML page.
+
+A proxy between Next.js and the cache can also add `Vary: Accept, User-Agent`, which works if the cache honors `Vary`. Adding the header in the cache itself makes `check` pass without changing what the cache stores.
 
 ## Serving from a route handler
 

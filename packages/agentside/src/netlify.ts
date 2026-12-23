@@ -42,7 +42,7 @@ function createHandler(settings: EdgeSettings, render: typeof viewerPage, browse
   const pageOf = (pathname: string) => {
     if (pathname === "/") return "/";
     const page = pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-    if (page === "" || page.endsWith("/")) return null;
+    if (page === "" || page.endsWith("/") || page.startsWith("/", 1)) return null;
     if (pages) return pages.has(page) ? page : null;
     return page.includes(".") ? null : page;
   };
@@ -81,7 +81,7 @@ function createHandler(settings: EdgeSettings, render: typeof viewerPage, browse
     const indexParent = index?.[1] ?? "";
     const target = slash ? slash[1] || "/" : index && pages && pages.has(indexParent) && !pages.has(`${indexParent}/index`) ? indexParent : null;
     if (target !== null && (!pages || pages.has(target))) {
-      return new Response(null, { status: 308, headers: { Location: `${twinOf(target)}${url.search}` } });
+      return new Response(null, { status: 308, headers: { Location: `${twinOf(target).replace(/^\/{2,}/, "/")}${url.search}` } });
     }
 
     if (pathname.endsWith(".md") && pathname.length > 4) {

@@ -332,6 +332,42 @@ describe("trailing slash twins", () => {
   });
 });
 
+describe("trailing slash redirects", () => {
+  const catchAll = { "/": "# Home", "/[...path]": "# Page" } satisfies AgentsideConfig["routes"];
+  const nextRequest = (url: string) => Object.assign(new Request(url), { nextUrl: new URL(url) });
+  const location = async (request: Request, config: Partial<AgentsideConfig> = {}) =>
+    (await handle(config, request)).response.headers.get("location") ?? "";
+
+  test("a NextRequest gets an absolute Location on the request's own origin, which Next.js needs", async () => {
+    for (const [path, target] of [
+      ["/.md", "/index.md"],
+      ["/pricing/.md?ref=a&q=%20b", "/pricing.md?ref=a&q=%20b"],
+      ["/pricing/index.md", "/pricing.md"],
+    ]) {
+      expect(await location(nextRequest(`http://localhost:3000${path}`), { siteUrl: "https://acme.dev" })).toBe(`http://localhost:3000${target}`);
+    }
+  });
+
+  test("any other request keeps a path, so an internal host never reaches the visitor", async () => {
+    expect(await location(new Request("http://app.internal:3000/pricing/.md?ref=a"), { siteUrl: "https://acme.dev" })).toBe("/pricing.md?ref=a");
+  });
+
+  test("the alternate Link of a double slash path stays on the site", async () => {
+    const { response } = await handle({ routes: catchAll }, get("//evil.com", { accept: BROWSER_ACCEPT }));
+    expect(response.headers.get("link")).toBe('</evil.com.md>; rel="alternate"; type="text/markdown"');
+  });
+
+  test("leading slashes never redirect to another site, with a catch-all route", async () => {
+    for (const path of ["//evil.com/.md", "///evil.com//.md", "/\\evil.com/.md", "//evil.com/index.md"]) {
+      for (const request of [new Request(`https://example.com${path}`), nextRequest(`https://example.com${path}`)]) {
+        const target = await location(request, { routes: catchAll });
+        expect(target).not.toBe("");
+        expect(new URL(target, "https://example.com").href).toBe("https://example.com/evil.com.md");
+      }
+    }
+  });
+});
+
 describe("cacheControl as a function", () => {
   test("gets the path, status and variant of every markdown response, and undefined keeps the default", async () => {
     const seen: string[] = [];

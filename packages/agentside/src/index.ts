@@ -257,7 +257,9 @@ export function agentside(config: AgentsideConfig) {
 
       const canonicalTwin = twinRedirect(pathname);
       if (canonicalTwin !== null) {
-        return new Response(null, { status: 308, headers: { Location: `${canonicalTwin}${search}` } });
+        const path = `${canonicalTwin.replace(/^\/{2,}/, "/")}${search}`;
+        const location = "nextUrl" in request ? new URL(path, url.origin).href : path;
+        return new Response(null, { status: 308, headers: { Location: location } });
       }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.
@@ -296,7 +298,7 @@ export function agentside(config: AgentsideConfig) {
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname)}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: [`<${toMarkdownPath(pathname).replace(/^\/{2,}/, "/")}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
         Vary: "Accept, User-Agent",
       });
     },
