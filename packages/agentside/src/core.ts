@@ -30,10 +30,15 @@ export const HTML_FETCH_HEADER = "x-agentside-fetch";
 const MAX_REDIRECTS = 5;
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 
+interface ParamKey {
+  readonly name: string;
+  readonly rest: boolean;
+}
+
 interface ParamRoute {
   readonly pattern: string;
   readonly regex: RegExp;
-  readonly keys: readonly string[];
+  readonly keys: readonly ParamKey[];
   readonly source: Source;
   readonly prefix: string | null;
 }
@@ -95,7 +100,7 @@ function usesQuery(source: Source) {
 }
 
 function compileParamRoute(pattern: string, source: Source): ParamRoute {
-  const keys: string[] = [];
+  const keys: ParamKey[] = [];
   const segments = pattern.split("/");
   const last = segments.at(-1) ?? "";
   const prefix = /^\[[^.\]][^\]]*\]$/.test(last) && !segments.slice(0, -1).join("/").includes("[")
@@ -105,33 +110,40 @@ function compileParamRoute(pattern: string, source: Source): ParamRoute {
     .map((segment) => {
       const param = /^\[(\.\.\.)?([^\]]+)\]$/.exec(segment);
       if (!param) return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      keys.push(param[2] ?? "");
+      keys.push({ name: param[2] ?? "", rest: param[1] !== undefined });
       return param[1] ? "(.+)" : "([^/]+)";
     })
     .join("/");
   return { pattern, regex: new RegExp(`^${body}$`), keys, source, prefix };
 }
 
+const SEPARATOR = /[\\/]/;
+const DOT_SEGMENT = /(?:^|[\\/])\.{1,2}(?:[\\/]|$)/;
+
+function decodeParam(raw: string, rest: boolean) {
+  if (!raw.includes("%")) return raw;
+  try {
+    const value = decodeURIComponent(raw);
+    return (rest ? DOT_SEGMENT : SEPARATOR).test(value) ? null : value;
+  } catch {
+    return null;
+  }
+}
+
 function matchParamRoute(route: ParamRoute, path: string): Record<string, string> | null | undefined {
   const { prefix } = route;
   if (prefix !== null) {
     if (path.length <= prefix.length || !path.startsWith(prefix) || path.includes("/", prefix.length)) return undefined;
-    const raw = path.slice(prefix.length);
-    try {
-      return { [route.keys[0] ?? ""]: raw.includes("%") ? decodeURIComponent(raw) : raw };
-    } catch {
-      return null;
-    }
+    const value = decodeParam(path.slice(prefix.length), false);
+    return value === null ? null : { [route.keys[0]?.name ?? ""]: value };
   }
   const result = route.regex.exec(path);
   if (!result) return undefined;
   const values: Record<string, string> = {};
-  try {
-    route.keys.forEach((key, index) => {
-      values[key] = decodeURIComponent(result[index + 1] ?? "");
-    });
-  } catch {
-    return null;
+  for (const [index, { name, rest }] of route.keys.entries()) {
+    const value = decodeParam(result[index + 1] ?? "", rest);
+    if (value === null) return null;
+    values[name] = value;
   }
   return values;
 }
@@ -233,22 +245,38 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const fetchRemote = Effect.fn("Agentside.fetchRemote")(function* (source: RemoteSource, context: RenderContext) {
     const resolve = source.url;
-    const url =
+    let url =
       typeof resolve === "string"
         ? resolve
         : yield* Effect.try({
             try: () => resolve(context),
             catch: (cause) => new RenderFailed({ path: context.path, cause }),
           });
-    const remoteFailed = (cause: unknown) => new RemoteFailed({ path: context.path, url, cause });
-    const response = yield* http
-      .get(url, { headers: { accept: "text/markdown, text/plain;q=0.9", ...source.headers } })
-      .pipe(Effect.mapError(remoteFailed));
-    if (response.status === 404) return null;
-    if (response.status < 200 || response.status >= 300) {
-      return yield* new RemoteFailed({ path: context.path, url, status: response.status });
+    const trusted = new Set([url, ...(source.origins ?? [])].map(originOf));
+    const init = Option.getOrUndefined(yield* Effect.serviceOption(FetchHttpClient.RequestInit));
+    for (let hops = 0; ; hops++) {
+      const from = url;
+      const remoteFailed = (cause: unknown) => new RemoteFailed({ path: context.path, url: from, cause });
+      const response = yield* http
+        .get(from, { headers: { accept: "text/markdown, text/plain;q=0.9", ...source.headers } })
+        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { ...init, redirect: "manual" }), Effect.mapError(remoteFailed));
+      const location = response.headers["location"];
+      if (response.status >= 300 && response.status < 400 && location && hops < MAX_REDIRECTS) {
+        const target = yield* Effect.try({ try: () => new URL(location, from), catch: remoteFailed });
+        const upgraded = new URL(from).protocol === "http:" && target.protocol === "https:" && target.hostname === new URL(from).hostname;
+        if (!trusted.has(target.origin) && !upgraded) {
+          return yield* remoteFailed(new Error(`remote: redirect to ${target.origin} was not followed, add it to origins to allow it`));
+        }
+        trusted.add(target.origin);
+        url = target.href;
+        continue;
+      }
+      if (response.status === 404) return null;
+      if (response.status < 200 || response.status >= 300) {
+        return yield* new RemoteFailed({ path: context.path, url: from, status: response.status });
+      }
+      return yield* response.text.pipe(Effect.mapError(remoteFailed));
     }
-    return yield* response.text.pipe(Effect.mapError(remoteFailed));
   });
 
   const fetchPage = Effect.fn("Agentside.fetchPage")(function* (source: HtmlSource, context: RenderContext) {

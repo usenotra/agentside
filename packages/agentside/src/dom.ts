@@ -23,6 +23,7 @@ export interface Raw {
 export type Node = Element | Text | Raw;
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const MAX_DEPTH = 512;
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "noscript", "template", "xmp", "iframe", "svg", "math"]);
 const CLOSES_P = new Set([
   "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figcaption", "figure", "footer",
@@ -78,6 +79,7 @@ function element(tag: string, attrs: Record<string, string>, parent: Element | n
 export function parse(html: string): Element {
   const root = element("#root", {}, null, 0);
   const stack: Element[] = [root];
+  const flattened = new Map<string, number>();
   const current = () => stack[stack.length - 1] ?? root;
   const append = (node: Node) => {
     const parent = current();
@@ -101,7 +103,9 @@ export function parse(html: string): Element {
       const node = stack[depth];
       if (node) node.end = at;
     }
-    stack.length = Math.max(1, index);
+    const depth = Math.max(1, index);
+    if (depth < stack.length) flattened.clear();
+    stack.length = depth;
   };
   const open = (tag: string, at: number) => {
     if (CLOSES_P.has(tag)) {
@@ -148,6 +152,12 @@ export function parse(html: string): Element {
         break;
       }
       const tag = html.slice(start + 2, end).trim().toLowerCase();
+      const pending = flattened.get(tag) ?? 0;
+      if (pending > 0) {
+        flattened.set(tag, pending - 1);
+        position = end + 1;
+        continue;
+      }
       const index = lastIndex(tag);
       if (index > 0) {
         closeTo(index + 1, start);
@@ -199,7 +209,8 @@ export function parse(html: string): Element {
       node.end = position;
       continue;
     }
-    stack.push(node);
+    if (stack.length < MAX_DEPTH) stack.push(node);
+    else flattened.set(tag, (flattened.get(tag) ?? 0) + 1);
   }
   closeTo(1, html.length);
   root.end = html.length;
@@ -215,10 +226,16 @@ export function textContent(node: Node): string {
 }
 
 export function* descendants(node: Element): Generator<Element> {
-  for (const child of node.children) {
-    if (child.type !== "element") continue;
-    yield child;
-    yield* descendants(child);
+  const pending = [node.children.values()];
+  while (pending.length > 0) {
+    const next = pending[pending.length - 1]?.next();
+    if (!next || next.done) {
+      pending.pop();
+      continue;
+    }
+    if (next.value.type !== "element") continue;
+    yield next.value;
+    pending.push(next.value.children.values());
   }
 }
 

@@ -6,7 +6,7 @@ import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse, queryFilter
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
 import { negotiateFormat } from "./negotiate.js";
-import { staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";
+import { plainPath, staticRoutePaths, toMarkdownPath, toPagePath } from "./text.js";
 import type { Agent, AgentsideConfig, PrerenderedPage, RemoteSource, RenderContext } from "./types.js";
 import { VIEWER_CSP, viewerPage, wantsViewer } from "./viewer.js";
 
@@ -36,9 +36,9 @@ function requestHtml(request: Request) {
 
 export function remote(
   url: string | ((context: RenderContext) => string),
-  options: { headers?: Record<string, string> } = {}
+  options: { headers?: Record<string, string>; origins?: readonly string[] } = {}
 ): RemoteSource {
-  return options.headers ? { _tag: "remote", url, headers: options.headers } : { _tag: "remote", url };
+  return { _tag: "remote", url, ...options };
 }
 
 function setHeaders(response: Response, headers: Record<string, string>) {
@@ -73,15 +73,20 @@ export function agentside(config: AgentsideConfig) {
 
   const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
-  const isReserved = (pathname: string) =>
+  const isReservedPath = (pathname: string) =>
     !pathname.endsWith(".md") &&
     (ASSET_EXTENSION.test(pathname) || RESERVED.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)));
+  const isReserved = (pathname: string) => isReservedPath(pathname) || isReservedPath(plainPath(pathname));
   const linkParams = queryFilter(config);
   const linkSearch = (url: URL) => {
     const search = linkParams(url.searchParams).toString();
     return search ? `?${search}` : "";
   };
-  const isSkipped = (pathname: string) => isUnderPrefix(pathname) || isUnderPrefix(toPagePath(pathname));
+  const isSkipped = (pathname: string) => {
+    if (skip.length === 0) return false;
+    const plain = plainPath(pathname);
+    return [pathname, plain].some((path) => isUnderPrefix(path) || isUnderPrefix(toPagePath(path)));
+  };
   const llms = config.llms || null;
   const origin = (request: Request, url?: URL) => (config.siteUrl ?? (url ?? new URL(request.url)).origin).replace(/\/+$/, "");
 

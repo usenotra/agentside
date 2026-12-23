@@ -61,6 +61,22 @@ export function toPagePath(pathname: string): string {
   return stripped === "" || stripped === "/index" ? "/" : stripped;
 }
 
+export function plainPath(pathname: string): string {
+  let path = pathname;
+  if (path.includes("%")) {
+    try {
+      path = decodeURIComponent(path);
+    } catch {}
+  }
+  if (!/\\|\/\/|\/\.{1,2}(?:\/|$)/.test(path)) return path;
+  const segments: string[] = [];
+  for (const segment of path.split(/[\\/]+/)) {
+    if (segment === "..") segments.pop();
+    else if (segment !== "" && segment !== ".") segments.push(segment);
+  }
+  return `/${segments.join("/")}`;
+}
+
 export function staticRoutePaths(routes: Readonly<Record<string, unknown>>): string[] {
   return Object.keys(routes)
     .filter((pattern) => !pattern.includes("["))
