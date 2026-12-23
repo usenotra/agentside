@@ -243,7 +243,7 @@ describe("netlify redirects stay on the site", () => {
     }
   });
 
-  test("a negotiated request on a double slash path is left alone, so no other host is fetched", async () => {
+  test("a negotiated request on a double slash path is left alone", async () => {
     for (const path of ["//evil", "//evil/", "/\\evil"]) {
       const response = await modules.get("all")!.default(new Request(`https://acme.dev${path}`, { headers: { accept: "text/markdown" } }), {
         next: async () => new Response("next"),

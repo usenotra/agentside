@@ -85,6 +85,17 @@ export function agentside(config: AgentsideConfig) {
   const llms = config.llms || null;
   const origin = (request: Request, url?: URL) => (config.siteUrl ?? (url ?? new URL(request.url)).origin).replace(/\/+$/, "");
 
+  // Next.js rejects a relative Location from its proxy. It drops the request's own origin again, except in some
+  // self-hosted middleware.ts setups, where an absolute one would send the visitor to localhost. `null` means
+  // there is no safe address to redirect to.
+  const redirectLocation = (request: Request, url: URL, path: string) => {
+    if (!("sourcePage" in request)) return path;
+    const internal =
+      String(request.sourcePage).endsWith("middleware") && url.hostname === "localhost" && request.headers.get("host") !== url.host;
+    const base = internal ? config.siteUrl : url.origin;
+    return base ? new URL(path, base).href : null;
+  };
+
   const twinRedirect = (pathname: string) => {
     const slash = /^(.*?)\/+\.md$/.exec(pathname);
     if (slash) {
@@ -248,7 +259,8 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(await next(), { Vary: `Accept, User-Agent, ${HTML_FETCH_HEADER}` });
       }
       const url = new URL(request.url);
-      const { pathname, search } = url;
+      const { search } = url;
+      let { pathname } = url;
       if (isSkipped(pathname)) return next();
 
       if (llms && (pathname === "/llms.txt" || pathname === "/llms-full.txt")) {
@@ -257,9 +269,9 @@ export function agentside(config: AgentsideConfig) {
 
       const canonicalTwin = twinRedirect(pathname);
       if (canonicalTwin !== null) {
-        const path = `${canonicalTwin.replace(/^\/{2,}/, "/")}${search}`;
-        const location = "nextUrl" in request ? new URL(path, url.origin).href : path;
-        return new Response(null, { status: 308, headers: { Location: location } });
+        const location = redirectLocation(request, url, `${canonicalTwin.replace(/^\/{2,}/, "/")}${search}`);
+        if (location !== null) return new Response(null, { status: 308, headers: { Location: location } });
+        pathname = canonicalTwin;
       }
 
       // Paths without a route (APIs, assets, the app's own .md files) pass through untouched.

@@ -334,11 +334,11 @@ describe("trailing slash twins", () => {
 
 describe("trailing slash redirects", () => {
   const catchAll = { "/": "# Home", "/[...path]": "# Page" } satisfies AgentsideConfig["routes"];
-  const nextRequest = (url: string) => Object.assign(new Request(url), { nextUrl: new URL(url) });
+  const nextRequest = (url: string) => Object.assign(new Request(url), { nextUrl: new URL(url), sourcePage: "/proxy" });
   const location = async (request: Request, config: Partial<AgentsideConfig> = {}) =>
     (await handle(config, request)).response.headers.get("location") ?? "";
 
-  test("a NextRequest gets an absolute Location on the request's own origin, which Next.js needs", async () => {
+  test("a Next.js proxy request gets an absolute Location on its own origin, which Next.js needs", async () => {
     for (const [path, target] of [
       ["/.md", "/index.md"],
       ["/pricing/.md?ref=a&q=%20b", "/pricing.md?ref=a&q=%20b"],
@@ -348,8 +348,29 @@ describe("trailing slash redirects", () => {
     }
   });
 
+  test("middleware.ts on a localhost-bound server never redirects a visitor to localhost", async () => {
+    const middleware = (host: string, path = "/pricing/.md") =>
+      Object.assign(new Request(`http://localhost:3000${path}`, { headers: { host } }), { sourcePage: "/middleware" });
+    for (const path of ["/pricing/.md", "/pricing/index.md"]) {
+      const { response, body } = await handle({}, middleware("app.internal:3000", path));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("location")).toBeNull();
+      expect(body).toBe("# Pricing");
+    }
+    expect(await location(middleware("localhost:3000"))).toBe("http://localhost:3000/pricing.md");
+    const config = { siteUrl: "https://acme.dev" };
+    for (const host of ["acme.dev", "127.0.0.1:3000", "app.internal:3000"]) {
+      expect(await location(middleware(host), config)).toBe("https://acme.dev/pricing.md");
+    }
+    expect(await location(middleware("localhost:3000"), config)).toBe("http://localhost:3000/pricing.md");
+  });
+
   test("any other request keeps a path, so an internal host never reaches the visitor", async () => {
-    expect(await location(new Request("http://app.internal:3000/pricing/.md?ref=a"), { siteUrl: "https://acme.dev" })).toBe("/pricing.md?ref=a");
+    const url = "http://app.internal:3000/pricing/.md?ref=a";
+    const routeHandlerRequest = Object.assign(new Request(url), { nextUrl: new URL(url) });
+    for (const request of [new Request(url), routeHandlerRequest]) {
+      expect(await location(request, { siteUrl: "https://acme.dev" })).toBe("/pricing.md?ref=a");
+    }
   });
 
   test("the alternate Link of a double slash path stays on the site", async () => {
