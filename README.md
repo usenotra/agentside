@@ -30,7 +30,7 @@ export default {
 };
 ```
 
-Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and AI search crawlers (OAI-SearchBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["PerplexityBot"] }` adds or removes agents. Training crawlers (GPTBot, ClaudeBot, CCBot) get your HTML, because [training pipelines drop markdown](https://useagentside.com/docs/negotiation#training-crawlers). Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
+Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and AI search crawlers (OAI-SearchBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["PerplexityBot"] }` adds or removes agents. Training crawlers (GPTBot, ClaudeBot, CCBot) get your HTML, because [public training pipelines such as FineWeb skip markdown pages](https://useagentside.com/docs/negotiation#training-crawlers). Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
 
 Twins carry a `rel="canonical"` link back to their page. Pass `llms: { title: "Acme" }` and `handle` also serves `/llms.txt` and `/llms-full.txt` built from your routes, linked from every page with `rel="describedby"`.
 
