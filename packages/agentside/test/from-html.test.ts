@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { agentside, fromHtml, type Agentside, type AgentsideConfig } from "../src/index.js";
 
-const GPTBOT = "compatible; GPTBot/1.4";
+const SEARCHBOT = "Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)";
 
 const PAGE = `<!doctype html><html><head><title>Guide</title></head><body>
 <nav><a href="/">Home</a></nav>
@@ -86,7 +86,7 @@ describe("fromHtml()", () => {
   });
 
   test("an agent on the page URL gets the twin, rendered once and then cached", async () => {
-    const { body } = await get({}, "/docs/guide", { "user-agent": GPTBOT });
+    const { body } = await get({}, "/docs/guide", { "user-agent": SEARCHBOT });
     expect(body).toContain("# Guide");
     const again = await fetch(`${origin}/docs/guide`, { headers: { accept: "text/markdown" } });
     expect(await again.text()).toContain("# Guide");
@@ -110,7 +110,7 @@ describe("fromHtml()", () => {
 
   test("a page that 404s has no twin, and an agent gets the HTML", async () => {
     expect((await get({}, "/docs/missing.md")).response.status).toBe(404);
-    const { response, body } = await get({}, "/docs/missing", { "user-agent": GPTBOT });
+    const { response, body } = await get({}, "/docs/missing", { "user-agent": SEARCHBOT });
     expect(response.status).toBe(404);
     expect(body).toBe("<h1>No such page</h1>");
   });
@@ -136,7 +136,7 @@ describe("fromHtml()", () => {
   });
 
   test("the fetch is never negotiated into markdown, whatever the handler's agents and headers", async () => {
-    const routes = { "/docs/[...path]": fromHtml({ siteUrl: origin, headers: { accept: "text/markdown", "user-agent": GPTBOT } }) };
+    const routes = { "/docs/[...path]": fromHtml({ siteUrl: origin, headers: { accept: "text/markdown", "user-agent": SEARCHBOT } }) };
     const { body } = await get({ routes, agents: { include: ["agentside"] } }, "/docs/guide.md");
     expect(body).toContain("# Guide");
     expect(hits["/docs/guide"]).toBe(1);
@@ -144,7 +144,7 @@ describe("fromHtml()", () => {
 
   test("the HTML for a fetch varies on its marker, so a shared cache never serves it to an agent", async () => {
     instance = agentside({ routes: { "/docs/[...path]": fromHtml({ siteUrl: origin }) } });
-    const response = await fetch(`${origin}/docs/guide`, { headers: { "x-agentside-fetch": "html", "user-agent": GPTBOT } });
+    const response = await fetch(`${origin}/docs/guide`, { headers: { "x-agentside-fetch": "html", "user-agent": SEARCHBOT } });
     expect(await response.text()).toContain("<h1>Guide</h1>");
     expect(response.headers.get("vary")?.toLowerCase()).toContain("x-agentside-fetch");
   });
@@ -176,7 +176,7 @@ describe("fromHtml()", () => {
 describe("fromHtml() origins", () => {
   test("a fetching source needs a siteUrl or origins", () => {
     expect(() => agentside({ routes: { "/docs/[...path]": fromHtml() } })).toThrow(/siteUrl/);
-    expect(() => agentside({ routes: { "/a": "# A" }, variants: { "/a": [{ id: "v", agents: ["GPTBot"], source: fromHtml() }] } })).toThrow(
+    expect(() => agentside({ routes: { "/a": "# A" }, variants: { "/a": [{ id: "v", agents: ["OAI-SearchBot"], source: fromHtml() }] } })).toThrow(
       /siteUrl/
     );
     expect(() => agentside({ routes: { "/a": fromHtml({ siteUrl: "not a url" }) } })).toThrow(/not a URL/);

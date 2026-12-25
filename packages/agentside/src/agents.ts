@@ -198,12 +198,20 @@ const groupCount = (source: string) => (new RegExp(`${source}|`).exec("")?.lengt
  * precompiled regex, so a browser user agent costs a single failed match.
  */
 export function createAgentDetector(options: AgentsOptions = {}): AgentDetector {
+  return buildDetector(options, AGENTS);
+}
+
+export function createTwinDetector(options: AgentsOptions = {}): AgentDetector {
+  return buildDetector(options, options.training ? AGENTS : AGENTS.filter(([, , , purpose]) => purpose !== "training"));
+}
+
+function buildDetector(options: AgentsOptions, builtIn: readonly Entry[]): AgentDetector {
   const excluded = new Set((options.exclude ?? []).map((name) => name.toLowerCase()));
   const entries: Compiled[] = [
     ...(options.include ?? []).map(compileDefinition),
     ...(options.defaults === false
       ? []
-      : AGENTS.map(([source, name, vendor, purpose]): Compiled => ({ source, agent: { name, vendor, purpose } }))),
+      : builtIn.map(([source, name, vendor, purpose]): Compiled => ({ source, agent: { name, vendor, purpose } }))),
   ].filter(({ agent }) => !excluded.has(agent.name.toLowerCase()));
 
   const agents = dedupe(entries.map(({ agent }) => agent));
