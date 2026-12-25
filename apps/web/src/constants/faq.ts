@@ -22,6 +22,11 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
       "It matches the user agent against about 90 patterns, covering coding agents such as Claude Code, Cursor and GitHub Copilot as well as crawlers such as GPTBot and PerplexityBot, and it tags each match with a vendor and a purpose. You can add your own agents, such as curl, or remove any of them. A client that is missing from the list still gets markdown when it sends Accept: text/markdown or requests a .md URL.",
   },
   {
+    question: "Why do training crawlers get HTML?",
+    answer:
+      "Public training pipelines read HTML. Common Crawl's text files and the reader behind Hugging Face's FineWeb skip pages stored as text/markdown, so a site that sends markdown to CCBot can drop out of those datasets. GPTBot, ClaudeBot, CCBot and other training crawlers get your HTML page by default, and agents: { training: true } sends them markdown instead.",
+  },
+  {
     question: "Do I need to know Effect to use it?",
     answer:
       "The default import is a plain function that takes a Request, so you can use Agentside without writing any Effect code. Teams that want the Effect program and its typed errors can import them from @usenotra/agentside/effect.",

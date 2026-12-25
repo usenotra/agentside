@@ -30,7 +30,7 @@ export default {
 };
 ```
 
-Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and crawlers (GPTBot, ClaudeBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["GPTBot"] }` adds or removes agents. Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
+Agents get markdown when they ask for `/pricing.md`, send `Accept: text/markdown` or identify as a known AI agent: about 90 patterns covering coding agents (Claude Code, Cursor, GitHub Copilot, OpenCode) and AI search crawlers (OAI-SearchBot, PerplexityBot). `agents: { include: ["curl/"], exclude: ["PerplexityBot"] }` adds or removes agents. Training crawlers (GPTBot, ClaudeBot, CCBot) get your HTML, because [training pipelines drop markdown](https://useagentside.com/docs/negotiation#training-crawlers). Everyone else gets your HTML with a `Link: </pricing.md>; rel="alternate"` header.
 
 Twins carry a `rel="canonical"` link back to their page. Pass `llms: { title: "Acme" }` and `handle` also serves `/llms.txt` and `/llms-full.txt` built from your routes, linked from every page with `rel="describedby"`.
 
@@ -139,7 +139,7 @@ Mark up the HTML to control what agents read:
 
 ### Negotiating at the CDN
 
-Static pages on Vercel never reach a function, so negotiation has to happen in the routing layer. `vercelRoutes()` returns a `routes` array for `vercel.json`. Vercel runs `routes` before the static file lookup, so they send `Accept: text/markdown` and known AI agents to the `.md` file even though the HTML page exists:
+Static pages on Vercel never reach a function, so negotiation has to happen in the routing layer. `vercelRoutes()` returns a `routes` array for `vercel.json`. Vercel runs `routes` before the static file lookup, so they send `Accept: text/markdown` and known search and user-action agents to the `.md` file even though the HTML page exists:
 
 ```ts
 import { vercelRoutes } from "@usenotra/agentside/build";

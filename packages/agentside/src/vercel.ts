@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 
 import { Effect, Schema } from "effect";
 
-import { createAgentDetector } from "./agents.js";
+import { createAgentDetector, createTwinDetector } from "./agents.js";
 import { FileFailed, InvalidConfig } from "./errors.js";
 import type { AgentsOptions } from "./types.js";
 import { VIEWER_CSP } from "./viewer.js";
@@ -53,18 +53,15 @@ function caseInsensitive(source: string) {
   return out;
 }
 
-export function cdnAgentPattern(agents: AgentsOptions | false | undefined) {
+export function cdnAgentPatterns(agents: AgentsOptions | false | undefined) {
+  if (agents === false) return { known: null, twin: null };
   // Google-Extended and Applebot-Extended are robots.txt tokens, never sent as user agents.
-  return agents === false
-    ? null
-    : createAgentDetector({
-        ...agents,
-        exclude: [...(agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"],
-      }).pattern;
+  const options = { ...agents, exclude: [...(agents?.exclude ?? []), "Google-Extended", "Applebot-Extended"] };
+  return { known: createAgentDetector(options).pattern, twin: createTwinDetector(options).pattern };
 }
 
 export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOptions = {}) {
-  const agentPattern = cdnAgentPattern(options.agents);
+  const { known, twin } = cdnAgentPatterns(options.agents);
   const conditions = [
     {
       has: [{ type: "header", key: "accept", value: `.*${MARKDOWN_TYPE}.*` }],
@@ -72,7 +69,7 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
         { type: "header", key: "accept", value: `^.*${MARKDOWN_TYPE}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
       ],
     },
-    ...(agentPattern ? [{ has: [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(agentPattern)}).*` }] }] : []),
+    ...(twin ? [{ has: [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(twin)}).*` }] }] : []),
   ];
   // noindex only on .md URLs: on the page URL the twin is the page itself for AI search crawlers, and a crawler
   // that honors the header could drop the page from its index.
@@ -96,7 +93,7 @@ export function vercelRoutes(paths?: readonly string[], options: VercelRoutesOpt
     missing: [
       { type: "header", key: "accept", value: `.*${caseless("markdown")}.*` },
       { type: "header", key: "accept", value: `^\\s*${caseless("text/html")}\\s*;[^,]*[qQ]\\s*=\\s*0(\\.0*)?\\s*([,;].*)?$` },
-      ...(agentPattern ? [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(agentPattern)}).*` }] : []),
+      ...(known ? [{ type: "header", key: "user-agent", value: `.*(?:${caseInsensitive(known)}).*` }] : []),
     ],
   };
   const viewerAt = (src: string, page: string, dest: string) => ({

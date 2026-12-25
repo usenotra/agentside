@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { netlifyEdgeFunction, writeNetlifyEdgeFunction } from "../src/build.js";
-import { cdnAgentPattern } from "../src/vercel.js";
+import { cdnAgentPatterns } from "../src/vercel.js";
 
 type Handler = (request: Request, context: { next: () => Promise<Response> }) => Promise<Response | undefined>;
 interface EdgeModule {
@@ -14,7 +14,7 @@ interface EdgeModule {
 
 const BROWSER = "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const CLAUDE_CODE = "Claude-User (claude-code/2.1.3; +https://support.anthropic.com/)";
-const GPTBOT = "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)";
+const SEARCHBOT = "Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)";
 const HTML_ACCEPT = "text/html,application/xhtml+xml,*/*;q=0.8";
 
 const site: Record<string, { body: string; type: string; link?: string; robots?: string }> = {
@@ -95,7 +95,7 @@ describe("netlify edge function", () => {
   });
 
   test("a known agent gets the twin on the page URL with markdown headers and no noindex", async () => {
-    for (const userAgent of [CLAUDE_CODE, GPTBOT, "mozilla/5.0 (compatible; gptbot/1.4)"]) {
+    for (const userAgent of [CLAUDE_CODE, SEARCHBOT, "mozilla/5.0 (compatible; oai-searchbot/1.3)"]) {
       const response = await get("all", "/pricing/", { accept: "*/*", "user-agent": userAgent });
       expect(response.status).toBe(200);
       expect(await response.text()).toBe("# Pricing");
@@ -106,6 +106,12 @@ describe("netlify edge function", () => {
       expect(response.headers.get("x-robots-tag")).toBeNull();
       expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
     }
+  });
+
+  test("training crawlers get HTML on the page URL unless agents.training is set", async () => {
+    const request = () => new Request("https://acme.dev/pricing", { headers: { "user-agent": "CCBot/2.0" } });
+    expect(await (await edge(await load(), request())).text()).toBe("<h1>Pricing</h1>");
+    expect(await (await edge(await load(undefined, { agents: { training: true } }), request())).text()).toBe("# Pricing");
   });
 
   test("Accept: text/markdown in any case gets markdown, q=0 gets HTML", async () => {
@@ -121,7 +127,7 @@ describe("netlify edge function", () => {
   });
 
   test("a known agent still gets markdown with q=0, like handle and vercelRoutes", async () => {
-    const response = await get("all", "/pricing", { accept: "text/markdown;q=0", "user-agent": GPTBOT });
+    const response = await get("all", "/pricing", { accept: "text/markdown;q=0", "user-agent": SEARCHBOT });
     expect(await response.text()).toBe("# Pricing");
   });
 
@@ -136,7 +142,7 @@ describe("netlify edge function", () => {
     try {
       const linked = await get("all", "/pricing.md");
       expect(linked.headers.get("link")).toBe('<https://acme.dev/pricing.md>; rel="self", </pricing>; rel="canonical"');
-      const negotiated = await get("all", "/pricing", { "user-agent": GPTBOT });
+      const negotiated = await get("all", "/pricing", { "user-agent": SEARCHBOT });
       expect(negotiated.headers.get("link")).toBe('<https://acme.dev/pricing.md>; rel="self", </pricing>; rel="canonical"');
       expect(negotiated.headers.get("x-robots-tag")).toBeNull();
     } finally {
@@ -144,7 +150,7 @@ describe("netlify edge function", () => {
     }
     site["/pricing.md"]!.robots = "noai";
     try {
-      const negotiated = await get("all", "/pricing", { "user-agent": GPTBOT });
+      const negotiated = await get("all", "/pricing", { "user-agent": SEARCHBOT });
       expect(negotiated.headers.get("x-robots-tag")).toBe("noai");
       const linked = await get("all", "/pricing.md");
       expect(linked.headers.get("x-robots-tag")).toBe("noindex");
@@ -169,7 +175,7 @@ describe("netlify edge function", () => {
   });
 
   test("files with an extension and other methods pass through untouched", async () => {
-    const css = await get("all", "/style.css", { accept: "text/markdown", "user-agent": GPTBOT });
+    const css = await get("all", "/style.css", { accept: "text/markdown", "user-agent": SEARCHBOT });
     expect(await css.text()).toBe("body{}");
     expect(css.headers.get("vary")).toBe("Accept-Encoding");
     const post = await get("all", "/pricing", { accept: "text/markdown" }, "POST");
@@ -178,7 +184,7 @@ describe("netlify edge function", () => {
   });
 
   test("HEAD gets the markdown headers without a body", async () => {
-    const response = await get("all", "/pricing", { "user-agent": GPTBOT }, "HEAD");
+    const response = await get("all", "/pricing", { "user-agent": SEARCHBOT }, "HEAD");
     expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(await response.text()).toBe("");
   });
@@ -187,12 +193,12 @@ describe("netlify edge function", () => {
     const extended = await get("all", "/pricing", { "user-agent": "Google-Extended" });
     expect(await extended.text()).toBe("<h1>Pricing</h1>");
     const off = await load(undefined, { agents: false });
-    const response = await edge(off, new Request("https://acme.dev/pricing", { headers: { "user-agent": GPTBOT } }));
+    const response = await edge(off, new Request("https://acme.dev/pricing", { headers: { "user-agent": SEARCHBOT } }));
     expect(await response.text()).toBe("<h1>Pricing</h1>");
-    const custom = await load(undefined, { agents: { include: ["curl/"], exclude: ["GPTBot"] } });
+    const custom = await load(undefined, { agents: { include: ["curl/"], exclude: ["OAI-SearchBot"] } });
     const curl = await edge(custom, new Request("https://acme.dev/pricing", { headers: { "user-agent": "curl/8.7.1" } }));
     expect(await curl.text()).toBe("# Pricing");
-    const gptbot = await edge(custom, new Request("https://acme.dev/pricing", { headers: { "user-agent": GPTBOT } }));
+    const gptbot = await edge(custom, new Request("https://acme.dev/pricing", { headers: { "user-agent": SEARCHBOT } }));
     expect(await gptbot.text()).toBe("<h1>Pricing</h1>");
   });
 
@@ -200,7 +206,7 @@ describe("netlify edge function", () => {
     const describedby = '</llms.txt>; rel="describedby"; type="text/plain"';
     const page = await get("paths", "/pricing", { "user-agent": BROWSER });
     expect(page.headers.get("link")).toBe(`</pricing.md>; rel="alternate"; type="text/markdown", ${describedby}`);
-    const twin = await get("paths", "/pricing", { "user-agent": GPTBOT });
+    const twin = await get("paths", "/pricing", { "user-agent": SEARCHBOT });
     expect(await twin.text()).toBe("# Pricing");
     expect(twin.headers.get("link")).toBe(`<https://acme.dev/pricing>; rel="canonical", ${describedby}`);
     const md = await get("paths", "/index.md");
@@ -208,7 +214,7 @@ describe("netlify edge function", () => {
     site["/blog"] = { body: "<h1>Blog</h1>", type: "text/html; charset=utf-8" };
     site["/blog.md"] = { body: "# Blog", type: "text/plain; charset=utf-8" };
     try {
-      const outside = await get("paths", "/blog", { accept: "text/markdown", "user-agent": GPTBOT });
+      const outside = await get("paths", "/blog", { accept: "text/markdown", "user-agent": SEARCHBOT });
       expect(await outside.text()).toBe("<h1>Blog</h1>");
       expect(outside.headers.get("link")).toBeNull();
       expect(outside.headers.get("vary")).toBe("Accept-Encoding");
@@ -260,9 +266,9 @@ describe("netlify edge function without its config", () => {
     });
 
   test("leaves paths outside paths and files with an extension to Netlify, even when routed to it", async () => {
-    expect(await direct("paths", "/blog", { accept: "text/markdown", "user-agent": GPTBOT })).toBeUndefined();
+    expect(await direct("paths", "/blog", { accept: "text/markdown", "user-agent": SEARCHBOT })).toBeUndefined();
     expect(await direct("paths", "/blog/", { "user-agent": BROWSER })).toBeUndefined();
-    expect(await direct("all", "/style.css", { accept: "text/markdown", "user-agent": GPTBOT })).toBeUndefined();
+    expect(await direct("all", "/style.css", { accept: "text/markdown", "user-agent": SEARCHBOT })).toBeUndefined();
     expect(await direct("all", "/docs/v1.2", { "user-agent": BROWSER })).toBeUndefined();
     expect(await direct("paths", "/blog.md")).toBeUndefined();
     expect((await direct("paths", "/pricing.md"))?.headers.get("x-robots-tag")).toBe("noindex");
@@ -272,7 +278,7 @@ describe("netlify edge function without its config", () => {
 describe("netlifyEdgeFunction source", () => {
   test("embeds the package's agent pattern and has no comments or imports", () => {
     const source = netlifyEdgeFunction();
-    expect(source).toContain(JSON.stringify(cdnAgentPattern(undefined)));
+    expect(source).toContain(JSON.stringify(cdnAgentPatterns(undefined).twin));
     expect(source).not.toContain("Google-Extended");
     expect(source).not.toMatch(/^\s*import\s/m);
     expect(source).not.toMatch(/\/\/|\/\*/);
@@ -331,7 +337,7 @@ describe("netlify browserView", () => {
     expect(body).toContain("<title>Pricing</title>");
     expect(body).toContain('<link rel="canonical" href="https://acme.dev/pricing">');
 
-    for (const headers of [{ accept: HTML_ACCEPT, "user-agent": GPTBOT }, { accept: "*/*", "user-agent": "curl/8.7.1" }]) {
+    for (const headers of [{ accept: HTML_ACCEPT, "user-agent": SEARCHBOT }, { accept: "*/*", "user-agent": "curl/8.7.1" }]) {
       const raw = await get("viewer", "/pricing.md", headers);
       expect(raw.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(await raw.text()).toBe("# Pricing");

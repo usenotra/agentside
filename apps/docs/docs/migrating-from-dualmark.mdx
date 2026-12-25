@@ -218,7 +218,7 @@ For a server-rendered app, build the file from your own page list with `llmsTxt(
 | An agent asks for a page without a twin | 404 | Your HTML page (200) |
 | A `.md` request whose render throws | The request throws | Markdown 503 with `Retry-After: 30` |
 | A `.md` request for a page without a twin | 404 | Markdown 404 when a route matches, otherwise `next()` |
-| A known AI agent sends `Accept: text/html` | HTML | Markdown. The user agent is enough. |
+| A known search or user-action agent sends `Accept: text/html` | HTML | Markdown. The user agent is enough. |
 | Twins | Prerendered at build time | Rendered on request and cached for five minutes, or prerendered with `@usenotra/agentside/build` |
 
 A negotiated request is one that Agentside answered with markdown because of the `Accept` header or the user agent. Those visitors asked for your page, so a broken or missing twin falls back to the page instead of an error. See [Error handling](/error-handling).

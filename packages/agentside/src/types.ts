@@ -23,6 +23,11 @@ export interface AgentsOptions {
   readonly include?: readonly (string | AgentDefinition)[];
   /** Agent names to stop detecting, case-insensitive, such as `"GPTBot"`. */
   readonly exclude?: readonly string[];
+  /**
+   * Serve markdown to the built-in training crawlers, such as GPTBot, ClaudeBot and CCBot, on ordinary URLs.
+   * Defaults to `false`: they get your HTML page, because training pipelines read HTML and drop markdown.
+   */
+  readonly training?: boolean;
 }
 
 export interface RenderContext {

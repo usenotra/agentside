@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import { createAgentDetector, detectAgent } from "./agents.js";
+import { createAgentDetector, createTwinDetector, detectAgent } from "./agents.js";
 import { cacheControlFor, HTML_FETCH_HEADER, make, markdownResponse, queryFilter, type Served } from "./core.js";
 export { TRACKING_PARAMS } from "./core.js";
 import { llmsFullTxt, llmsTxt, markdownTitle } from "./llms.js";
@@ -70,6 +70,7 @@ export function agentside(config: AgentsideConfig) {
   const skip = config.skip ?? [];
   const detect =
     config.agents === undefined ? detectAgent : config.agents === false ? () => null : createAgentDetector(config.agents).detect;
+  const twinAgents = config.agents === false ? null : createTwinDetector(config.agents);
 
   const isUnderPrefix = (pathname: string) =>
     skip.some((prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`));
@@ -293,15 +294,16 @@ export function agentside(config: AgentsideConfig) {
 
       const accept = request.headers.get("accept");
       const format = negotiateFormat(accept, config.accept ?? "contains");
-      const agent = detect(request.headers.get("user-agent"));
-      if (format === "markdown" || agent) {
+      const userAgent = request.headers.get("user-agent");
+      const agent = detect(userAgent);
+      if (format === "markdown" || (agent && twinAgents?.detect(userAgent))) {
         const response = await render(request, url, pathname, true, agent);
         if (response.ok) return response;
         requestHtml(request);
         return setHeaders(await next(), { Vary: "Accept, User-Agent" });
       }
 
-      if (format === null) {
+      if (format === null && !agent) {
         return new Response("Not Acceptable\n\nSupported: text/html, text/markdown\n", {
           status: 406,
           headers: { "Content-Type": "text/plain; charset=utf-8", Vary: "Accept, User-Agent" },

@@ -3,15 +3,16 @@ import type { Feature } from "../types/landing";
 export const FEATURES: readonly Feature[] = [
   {
     title: "Content negotiation",
-    body: "A request gets markdown when its path ends in .md, when its Accept header mentions text/markdown or when its user agent belongs to a known AI agent, and every other request gets your HTML page.",
+    body: "A request gets markdown when its path ends in .md, when its Accept header mentions text/markdown or when its user agent belongs to a known AI search crawler or coding agent. Every other request gets your HTML page, including training crawlers.",
     frameTitle: "Requests to /pricing",
-    frameSub: "Six requests and the response each one receives",
+    frameSub: "Seven requests and the response each one receives",
     headers: ["Request", "Response"],
     mono: [true, false],
     rows: [
       ["GET /pricing.md", "text/markdown"],
       ["Accept: text/markdown", "text/markdown"],
-      ["User-Agent: GPTBot/1.4", "text/markdown"],
+      ["User-Agent: OAI-SearchBot/1.3", "text/markdown"],
+      ["User-Agent: GPTBot/1.4", "text/html with a Link header"],
       ["Accept: text/html", "text/html with a Link header"],
       ["Accept: application/json", "406 Not Acceptable"],
       ["POST /pricing", "Passed to your app"],

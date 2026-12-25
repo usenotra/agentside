@@ -50,7 +50,7 @@ The [framework guides](/frameworks) show where this line goes in each framework.
 ```bash
 curl -i http://localhost:3000/pricing.md
 curl -i -H "Accept: text/markdown" http://localhost:3000/pricing
-curl -i -A "GPTBot/1.4" http://localhost:3000/pricing
+curl -i -A "OAI-SearchBot/1.3" http://localhost:3000/pricing
 curl -I http://localhost:3000/pricing
 ```
 
@@ -82,5 +82,5 @@ const pages = await prerenderHtml({
 await Bun.write("vercel.json", JSON.stringify(vercelRoutes(pages.map((page) => page.path)), null, 2));
 ```
 
-`vercelRoutes` adds the CDN rules that send `Accept: text/markdown` and known AI agents to the `.md` files. Add `data-ai-ignore` to anything agents should skip. [Static sites](/static-sites) covers the conversion rules, adapters that write `.vercel/output` and mixing both approaches.
+`vercelRoutes` adds the CDN rules that send `Accept: text/markdown` and known search and user-action agents to the `.md` files. Add `data-ai-ignore` to anything agents should skip. [Static sites](/static-sites) covers the conversion rules, adapters that write `.vercel/output` and mixing both approaches.
 

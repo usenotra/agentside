@@ -36,7 +36,7 @@ describe("path normalization", () => {
 
   test("reserved prefixes cover encoded spellings", async () => {
     const config = { routes: { "/[...path]": "# Page" } };
-    const agent = { "user-agent": "GPTBot/1.4" };
+    const agent = { "user-agent": "OAI-SearchBot/1.3" };
     for (const path of ["/api/x", "/api%2Fx", "/%61pi/x", "/_next%2Fx"]) {
       const response = await agentside(config).handle(new Request(`https://example.com${path}`, { headers: agent }), next);
       expect(await response.text()).toBe("next");
