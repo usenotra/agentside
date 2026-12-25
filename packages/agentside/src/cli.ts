@@ -12,7 +12,7 @@ Options:
   --llms             Check the pages listed in /llms.txt
   --limit <n>        Maximum pages to check with --llms (default: 20)
   --header <h>       Extra request header as "Name: value", repeatable
-  --agent <ua>       User-Agent for the agent check (default: GPTBot)
+  --agent <ua>       User-Agent for the agent check (default: OAI-SearchBot)
   --no-agent         Skip the agent user-agent check
   --no-headings      Skip comparing HTML and markdown headings
   --timeout <ms>     Per-request timeout (default: 10000)

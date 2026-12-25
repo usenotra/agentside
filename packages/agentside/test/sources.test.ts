@@ -26,8 +26,8 @@ afterAll(() => {
 const at = (path: string) => `http://localhost:${cms.port}${path}`;
 
 const md = (path: string) => new Request(`https://example.com${path}`);
-const GPTBOT = "compatible; GPTBot/1.4";
-const CLAUDEBOT = "compatible; ClaudeBot/1.0";
+const SEARCHBOT = "Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)";
+const CLAUDE_SEARCHBOT = "compatible; Claude-SearchBot/1.0";
 
 async function serve(config: AgentsideConfig, path: string, userAgent?: string) {
   const request = new Request(`https://example.com${path}`, userAgent ? { headers: { "user-agent": userAgent } } : {});
@@ -70,7 +70,7 @@ describe("remote sources", () => {
     const started = performance.now();
     expect((await serve(config, "/r.md")).response.status).toBe(503);
     expect(performance.now() - started).toBeLessThan(2000);
-    expect((await serve(config, "/r", GPTBOT)).body).toBe("<h1>html</h1>");
+    expect((await serve(config, "/r", SEARCHBOT)).body).toBe("<h1>html</h1>");
   });
 });
 
@@ -212,8 +212,8 @@ describe("query strings", () => {
     const twins = agentside(config);
     const get = async (path: string, userAgent?: string) =>
       (await twins.handle(new Request(`https://example.com${path}`, userAgent ? { headers: { "user-agent": userAgent } } : {}), async () => new Response("html"))).text();
-    expect(await get("/p?q=a", GPTBOT)).toBe("# openai a");
-    expect(await get("/p?q=b", GPTBOT)).toBe("# openai b");
+    expect(await get("/p?q=a", SEARCHBOT)).toBe("# openai a");
+    expect(await get("/p?q=b", SEARCHBOT)).toBe("# openai b");
     expect(await get("/p.md?q=a")).toBe("# control a");
     expect(await get("/p.md?q=b")).toBe("# control b");
   });
@@ -292,12 +292,12 @@ describe("variants", () => {
     variants: {
       "/pricing": [
         { id: "openai", vendors: ["OpenAI"], source: "# For OpenAI" },
-        { id: "trainers", purposes: ["training"], source: "# For training" },
+        { id: "searchers", purposes: ["search"], source: "# For search" },
       ],
       "/broken-variant": [
         {
           id: "bad",
-          agents: ["GPTBot"],
+          agents: ["OAI-SearchBot"],
           source: () => {
             throw new Error("variant down");
           },
@@ -309,14 +309,14 @@ describe("variants", () => {
   };
 
   test("a matching agent gets its variant, and the response and onServe say which", async () => {
-    const { response, body } = await serve(config, "/pricing", GPTBOT);
+    const { response, body } = await serve(config, "/pricing", SEARCHBOT);
     expect(body).toBe("# For OpenAI");
     expect(response.headers.get("x-agentside-variant")).toBe("openai");
-    expect(events.at(-1)).toMatchObject({ path: "/pricing", variant: "openai", status: 200, agent: { name: "GPTBot" } });
+    expect(events.at(-1)).toMatchObject({ path: "/pricing", variant: "openai", status: 200, agent: { name: "OAI-SearchBot" } });
   });
 
   test("the first matching variant wins, by vendor, agent name or purpose", async () => {
-    expect((await serve(config, "/pricing", CLAUDEBOT)).body).toBe("# For training");
+    expect((await serve(config, "/pricing", CLAUDE_SEARCHBOT)).body).toBe("# For search");
   });
 
   test("everyone else gets the control", async () => {
@@ -326,7 +326,7 @@ describe("variants", () => {
   });
 
   test("a failing variant falls back to the control and reports the error", async () => {
-    const { response, body } = await serve(config, "/broken-variant", GPTBOT);
+    const { response, body } = await serve(config, "/broken-variant", SEARCHBOT);
     expect(body).toBe("# Control");
     expect(response.headers.get("x-agentside-variant")).toBe("control");
     expect(errors).toContain("/broken-variant");
@@ -352,7 +352,7 @@ describe("cache hits", () => {
       onServe: (event) => events.push(event),
     });
     for (let i = 0; i < 3; i++) {
-      const variant = await page(twins, "/p", { headers: { "user-agent": GPTBOT } });
+      const variant = await page(twins, "/p", { headers: { "user-agent": SEARCHBOT } });
       expect(await variant.text()).toBe("# openai 1");
       expect(variant.headers.get("x-agentside-variant")).toBe("openai");
       expect(variant.headers.get("x-robots-tag")).toBeNull();
@@ -410,7 +410,7 @@ describe("cache hits", () => {
       onError: () => {},
     });
     for (let i = 0; i < 2; i++) {
-      const response = await page(twins, "/p", { headers: { "user-agent": GPTBOT } });
+      const response = await page(twins, "/p", { headers: { "user-agent": SEARCHBOT } });
       expect(await response.text()).toBe("# control");
       expect(response.headers.get("x-agentside-variant")).toBe("control");
     }
@@ -419,7 +419,7 @@ describe("cache hits", () => {
 });
 
 test("a variant cannot reuse the reserved control id", () => {
-  expect(() => agentside({ routes: { "/p": "# P" }, variants: { "/p": [{ id: "control", agents: ["GPTBot"], source: "# V" }] } })).toThrow(
+  expect(() => agentside({ routes: { "/p": "# P" }, variants: { "/p": [{ id: "control", agents: ["OAI-SearchBot"], source: "# V" }] } })).toThrow(
     /"control" is reserved/
   );
 });

@@ -70,7 +70,7 @@ Each field of `agent-readable.json` maps to an option of `prerenderHtml` or of t
 | `--json` | `--json` |
 | `--local`, `--target`, `--cwd` | No equivalent. Check a preview deployment instead. |
 
-`agentside check` also requests the page with a known agent user agent (`--agent`, GPTBot by default) and checks `llms.txt`. It doesn't check that `text/markdown;q=0` gets HTML.
+`agentside check` also requests the page with a known agent user agent (`--agent`, OAI-SearchBot by default) and checks `llms.txt`. It doesn't check that `text/markdown;q=0` gets HTML.
 
 ### Inline controls
 
@@ -312,7 +312,7 @@ See [HTML pages](/routes#html-pages).
 
 ### User agents
 
-agent-readable matches user agents only when `userAgents` is set. Agentside detects about 90 known AI agents by default, most of them from the same Mintlify list, but not `curl/`. `exclude` takes agent names from `KNOWN_AGENTS`, not user agent substrings.
+agent-readable matches user agents only when `userAgents` is set. Agentside detects about 90 known AI agents by default, most of them from the same Mintlify list, but not `curl/`. `exclude` takes agent names from `KNOWN_AGENTS`, not user agent substrings. With `userAgents` set, agent-readable also sends markdown to training crawlers such as GPTBot, ClaudeBot and CCBot. Agentside sends them HTML unless you set [`agents: { training: true }`](/negotiation#training-crawlers).
 
 | agent-readable | Agentside |
 | --- | --- |
@@ -468,9 +468,9 @@ See [Caching](/caching).
 | An agent asks for a page without markdown | Markdown 404 | Your HTML page (200) |
 | A `.md` request whose resolve throws | The request throws | Markdown 503 with `Retry-After: 30` |
 | A `.md` request for a page without markdown | Markdown 404 on any path | Markdown 404 when a route matches, otherwise `next()` |
-| A known AI agent sends `Accept: text/html` | HTML, unless `userAgents` is set | Markdown. The user agent is enough. |
+| A known search or user-action agent sends `Accept: text/html` | HTML, unless `userAgents` is set | Markdown. The user agent is enough. |
 | `curl/` user agent | Markdown with `userAgents: true` | HTML, unless you add `curl/` to `agents.include` |
-| A known AI agent sends `Accept: text/markdown;q=0` | HTML. The rejection wins over the user agent. | Markdown. The user agent is enough. |
+| A known search or user-action agent sends `Accept: text/markdown;q=0` | HTML. The rejection wins over the user agent. | Markdown. The user agent is enough. |
 | `Accept: text/html, text/markdown;q=0.5` at runtime | HTML | Markdown, or HTML with `accept: "q-value"` |
 | `Accept: text/html, text/markdown` at runtime | Markdown. A tie goes to markdown. | Markdown, or HTML with `accept: "q-value"`, where a tie goes to HTML |
 | `Accept` rules out HTML and markdown, such as `application/json` | Your app | `406 Not Acceptable` on a path with a route |

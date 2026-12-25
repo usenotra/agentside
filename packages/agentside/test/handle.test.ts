@@ -4,7 +4,6 @@ import { agentside, type AgentsideConfig } from "../src/index.js";
 
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
-const GPTBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.4; +https://openai.com/gptbot)";
 const SEARCHBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)";
 const CLAUDE_CODE = "Claude-User (claude-code/2.1.3; +https://support.anthropic.com/)";
 
@@ -67,8 +66,23 @@ describe("which requests get markdown", () => {
   });
 
   test("a known agent gets the twin on the page URL even when it asks for HTML", async () => {
-    const { response } = await handle({}, get("/pricing", { "user-agent": GPTBOT, accept: BROWSER_ACCEPT }));
+    const { response } = await handle({}, get("/pricing", { "user-agent": SEARCHBOT, accept: BROWSER_ACCEPT }));
     expect(isMarkdown(response)).toBe(true);
+  });
+
+  test("training crawlers get HTML on the page URL, and markdown when they ask or are opted in", async () => {
+    for (const userAgent of ["compatible; GPTBot/1.4", "compatible; ClaudeBot/1.0", "CCBot/2.0 (https://commoncrawl.org/faq/)"]) {
+      const page = await handle({}, get("/pricing", { "user-agent": userAgent, accept: "*/*" }));
+      expect(page.body).toBe("<h1>html</h1>");
+      expect(page.response.headers.get("vary")).toBe("Accept, User-Agent");
+      expect((await handle({}, get("/pricing", { "user-agent": userAgent, accept: "application/json" }))).body).toBe("<h1>html</h1>");
+      expect((await handle({}, get("/pricing", { "user-agent": userAgent, accept: "text/markdown" }))).body).toBe("# Pricing");
+      expect((await handle({}, get("/pricing.md", { "user-agent": userAgent }))).body).toBe("# Pricing");
+      expect((await handle({ agents: { training: true } }, get("/pricing", { "user-agent": userAgent }))).body).toBe("# Pricing");
+    }
+    const one = { agents: { include: ["CCBot"] } };
+    expect((await handle(one, get("/pricing", { "user-agent": "CCBot/2.0" }))).body).toBe("# Pricing");
+    expect((await handle(one, get("/pricing", { "user-agent": "GPTBot/1.4" }))).body).toBe("<h1>html</h1>");
   });
 
   test("Claude Code gets the twin", async () => {
@@ -108,7 +122,7 @@ describe("which requests get markdown", () => {
 describe("what never gets touched", () => {
   test("paths without a route go straight to next(), untouched (0.4.2, 0.4.3)", async () => {
     for (const path of ["/api/users", "/missing.md", "/logo.png"]) {
-      const request = get(path, { "user-agent": GPTBOT, accept: "application/json" });
+      const request = get(path, { "user-agent": SEARCHBOT, accept: "application/json" });
       const { response, seen } = await handle({}, request);
       expect(response.status).toBe(200);
       expect(response.headers.get("link")).toBeNull();
@@ -119,7 +133,7 @@ describe("what never gets touched", () => {
 
   test("skip prefixes go to next(), for agents and nested .md URLs too", async () => {
     expect((await handle({ skip: ["/blog"] }, get("/blog/hello.md"))).body).toBe("<h1>html</h1>");
-    expect((await handle({ skip: ["/pricing"] }, get("/pricing", { "user-agent": GPTBOT }))).body).toBe("<h1>html</h1>");
+    expect((await handle({ skip: ["/pricing"] }, get("/pricing", { "user-agent": SEARCHBOT }))).body).toBe("<h1>html</h1>");
   });
 
   test("skip covers the skipped page's own .md URL, and /index.md for a skipped home page (#13)", async () => {
@@ -143,7 +157,7 @@ describe("what never gets touched", () => {
 
 describe("failures never break a page", () => {
   test("an agent asking for a page whose twin throws gets the HTML page", async () => {
-    const { response, body } = await handle({}, get("/broken", { "user-agent": GPTBOT }));
+    const { response, body } = await handle({}, get("/broken", { "user-agent": SEARCHBOT }));
     expect(response.status).toBe(200);
     expect(body).toBe("<h1>html</h1>");
     expect(response.headers.get("vary")).toBe("Accept, User-Agent");
@@ -282,13 +296,13 @@ describe("the agents option", () => {
   });
 
   test("exclude removes an agent", async () => {
-    const { body } = await handle({ agents: { exclude: ["GPTBot"] } }, get("/pricing", { "user-agent": GPTBOT }));
+    const { body } = await handle({ agents: { exclude: ["OAI-SearchBot"] } }, get("/pricing", { "user-agent": SEARCHBOT }));
     expect(body).toBe("<h1>html</h1>");
   });
 
   test("agents: false turns user agent detection off but keeps Accept and .md", async () => {
     const off = { agents: false } as const;
-    expect((await handle(off, get("/pricing", { "user-agent": GPTBOT }))).body).toBe("<h1>html</h1>");
+    expect((await handle(off, get("/pricing", { "user-agent": SEARCHBOT }))).body).toBe("<h1>html</h1>");
     expect((await handle(off, get("/pricing", { accept: "text/markdown" }))).body).toBe("# Pricing");
     expect((await handle(off, get("/pricing.md"))).body).toBe("# Pricing");
   });
@@ -298,7 +312,7 @@ describe("canonical links", () => {
   test("a twin points to its HTML page as canonical, on .md and page URLs", async () => {
     expect((await handle({}, get("/pricing.md"))).response.headers.get("link")).toBe('<https://example.com/pricing>; rel="canonical"');
     expect((await handle({}, get("/index.md"))).response.headers.get("link")).toBe('<https://example.com/>; rel="canonical"');
-    expect((await handle({}, get("/pricing", { "user-agent": GPTBOT }))).response.headers.get("link")).toBe(
+    expect((await handle({}, get("/pricing", { "user-agent": SEARCHBOT }))).response.headers.get("link")).toBe(
       '<https://example.com/pricing>; rel="canonical"'
     );
   });
@@ -394,14 +408,14 @@ describe("cacheControl as a function", () => {
   test("gets the path, status and variant of every markdown response, and undefined keeps the default", async () => {
     const seen: string[] = [];
     const config: Partial<AgentsideConfig> = {
-      variants: { "/pricing": [{ id: "short", agents: ["GPTBot"], source: "# Short" }] },
+      variants: { "/pricing": [{ id: "short", agents: ["OAI-SearchBot"], source: "# Short" }] },
       llms: { title: "Acme", paths: ["/pricing"] },
       cacheControl: ({ path, status, variant }) => {
         seen.push(`${path} ${status} ${variant}`);
         return status === 200 ? `max-age=${path.length}` : undefined;
       },
     };
-    expect((await handle(config, get("/pricing", { "user-agent": GPTBOT }))).response.headers.get("cache-control")).toBe("max-age=8");
+    expect((await handle(config, get("/pricing", { "user-agent": SEARCHBOT }))).response.headers.get("cache-control")).toBe("max-age=8");
     expect((await handle(config, get("/blog/missing.md"))).response.headers.get("cache-control")).toBe("public, max-age=3600");
     expect((await handle(config, get("/llms.txt"))).response.headers.get("cache-control")).toBe("max-age=9");
     expect(seen).toEqual(["/pricing 200 short", "/blog/missing 404 null", "/llms.txt 200 null"]);
@@ -545,15 +559,15 @@ describe("edge cases", () => {
 
   test("a catch-all route never answers agents on assets or API paths, but exact routes still do", async () => {
     for (const path of ["/logo.png", "/assets/app.js", "/api/users", "/_next/data/x"]) {
-      const { response, seen } = await handle({ routes: catchAll }, get(path, { "user-agent": GPTBOT }));
+      const { response, seen } = await handle({ routes: catchAll }, get(path, { "user-agent": SEARCHBOT }));
       expect(response.headers.get("content-type")).toBe("text/html");
       expect(response.headers.get("link")).toBeNull();
       expect(seen).toHaveLength(1);
     }
-    expect(isMarkdown((await handle({ routes: catchAll }, get("/docs/v1.2", { "user-agent": GPTBOT }))).response)).toBe(true);
-    expect(isMarkdown((await handle({ routes: catchAll }, get("/blog/my.post", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/docs/v1.2", { "user-agent": SEARCHBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/blog/my.post", { "user-agent": SEARCHBOT }))).response)).toBe(true);
     expect(isMarkdown((await handle({ routes: catchAll }, get("/api/docs.md"))).response)).toBe(true);
-    expect(isMarkdown((await handle({ routes: catchAll }, get("/feed.xml", { "user-agent": GPTBOT }))).response)).toBe(true);
+    expect(isMarkdown((await handle({ routes: catchAll }, get("/feed.xml", { "user-agent": SEARCHBOT }))).response)).toBe(true);
     expect(isMarkdown((await handle({ routes: catchAll }, get("/guide.md"))).response)).toBe(true);
   });
 

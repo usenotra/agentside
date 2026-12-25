@@ -23,6 +23,7 @@ export interface AgentsOptions {
   readonly include?: readonly (string | AgentDefinition)[];
   /** Agent names to stop detecting, case-insensitive, such as `"GPTBot"`. */
   readonly exclude?: readonly string[];
+  readonly training?: boolean;
 }
 
 export interface RenderContext {

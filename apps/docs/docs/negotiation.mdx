@@ -10,9 +10,9 @@ sidebar:
 ## Decision order
 
 1. **The path ends in `.md` and matches a route.** The request is explicit, so Agentside serves the twin. A route that returns no twin gets a markdown 404 and a failing twin gets a markdown 503.
-2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known AI agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
-3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route.
-4. **Everything else** gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin, minus the params the cache ignores (`utm_*`, `gclid` and the rest of `TRACKING_PARAMS`, or your `cache` settings). Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
+2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known search or user-action agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
+3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route, and never to a known AI agent.
+4. **Everything else**, including [training crawlers](#training-crawlers), gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin, minus the params the cache ignores (`utm_*`, `gclid` and the rest of `TRACKING_PARAMS`, or your `cache` settings). Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
 
 ```http
 HTTP/1.1 200 OK
@@ -25,7 +25,7 @@ Set `linkHeader: false` to leave HTML responses without the `Link` header.
 
 ## Trailing slashes
 
-A page and its twin each have one canonical URL. `/pricing/` with `Accept: text/markdown` or a known agent gets the `/pricing` twin, with its canonical link pointing at `/pricing`, and its HTML page links to `/pricing.md`. `/pricing/.md` gets a `308` redirect to `/pricing.md`, and so does `/pricing/index.md` when `/pricing` is a route and `/pricing/index` isn't. `/.md` redirects to `/index.md`. Redirects keep the query string. [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) and the [Netlify edge function](/static-sites#netlify) redirect the same URLs.
+A page and its twin each have one canonical URL. `/pricing/` with `Accept: text/markdown` or a known search or user-action agent gets the `/pricing` twin, with its canonical link pointing at `/pricing`, and its HTML page links to `/pricing.md`. `/pricing/.md` gets a `308` redirect to `/pricing.md`, and so does `/pricing/index.md` when `/pricing` is a route and `/pricing/index` isn't. `/.md` redirects to `/index.md`. Redirects keep the query string. [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) and the [Netlify edge function](/static-sites#netlify) redirect the same URLs.
 
 ## The Accept header
 
@@ -73,7 +73,7 @@ agentside({
   agents: {
     // Codex and other shell-based agents fetch pages with curl.
     include: ["curl/", { pattern: /AcmeAgent\/\d/, name: "AcmeAgent", vendor: "Acme", purpose: "user-action" }],
-    exclude: ["GPTBot", "Bytespider"],
+    exclude: ["PerplexityBot", "YouBot"],
   },
 });
 ```
@@ -81,6 +81,30 @@ agentside({
 Set `defaults: false` to use only your own `include` list, or `agents: false` to stop serving markdown by user agent, leaving `.md` URLs and the `Accept` header. A string in `include` becomes an agent named after the string, with vendor `"Custom"` and purpose `"user-action"`. Regex flags are ignored and matching is always case-insensitive.
 
 `createAgentDetector(options)` builds the same detector for your own code. It returns `detect`, the resulting `agents` list and the combined regex `pattern`. Pass the same options to [`vercelRoutes`](/static-sites#negotiating-at-the-cdn) so static pages detect the same agents.
+
+### Training crawlers
+
+Agents with the purpose `"training"`, such as GPTBot, ClaudeBot and CCBot, get your HTML page on ordinary URLs. They still get markdown when they request a `.md` URL or send `Accept: text/markdown`. Before 0.7.0 they got markdown on ordinary URLs too.
+
+A markdown twin helps an agent that reads the page right away. A training crawler stores the response for a dataset that is built later, and the public pipelines that build those datasets start from HTML:
+
+- **Common Crawl's text files.** The extractor behind the WET files only takes text from responses identified as `text/html` or `application/xhtml+xml` ([source](https://github.com/commoncrawl/ia-web-commons/blob/6f5def0742a46cda104585df45ce8986bfcbf7d2/src/main/java/org/archive/extract/ExtractingResourceFactoryMapper.java#L130-L145)). A markdown response is stored in the raw archive and never reaches the text files. C4, RedPajama and Dolma v1 were built from WET files ([DCLM paper, section 4.2](https://arxiv.org/abs/2406.11794)).
+- **FineWeb.** Its pipeline reads the raw archive with datatrove's `WarcReader`, which skips crawled pages whose identified type isn't `text/html` or `application/xhtml+xml` ([reader](https://github.com/huggingface/datatrove/blob/441859a817523971db38ced2612b08f80b194d76/src/datatrove/pipeline/readers/warc.py#L96-L114), [pipeline](https://github.com/huggingface/datatrove/blob/441859a817523971db38ced2612b08f80b194d76/examples/fineweb.py#L35-L64)).
+- **Pipelines without a type check.** NVIDIA NeMo Curator ([reader](https://github.com/NVIDIA-NeMo/Curator/blob/267df4196076dd429bf11679b7003722732459ac/nemo_curator/stages/text/download/common_crawl/warc_iterator.py#L48-L58), [extractor](https://github.com/NVIDIA-NeMo/Curator/blob/267df4196076dd429bf11679b7003722732459ac/nemo_curator/stages/text/download/common_crawl/extract.py#L64-L98)) and Dolma's WARC tool ([source](https://github.com/allenai/dolma/blob/669f534823b08d266a8fff01f8a1c916a5a56576/python/dolma/warc/processor.py#L134-L186)) don't filter on the content type. They pass every response to an extractor built for HTML, so markdown isn't dropped at this step but gets parsed as if it were HTML.
+- **Quality filters.** Markdown that makes it through extraction can still be dropped later. Its syntax counts against the page in heuristics such as Gopher's, which drops documents with too many `#` characters or too few words that contain letters ([filter](https://github.com/huggingface/datatrove/blob/441859a817523971db38ced2612b08f80b194d76/src/datatrove/pipeline/filters/gopher_quality_filter.py#L91-L119)).
+
+The reason is practical. Most of what a crawler stores is HTML, and these pipelines rely on its structure to separate the main content from menus and boilerplate. The FineWeb team measured a better model when it extracted text from the HTML itself ([FineWeb paper, section 3.2](https://arxiv.org/abs/2406.17557)). RefinedWeb also starts from the raw pages and extracts their main content with trafilatura, an HTML extractor ([RefinedWeb paper](https://arxiv.org/abs/2306.01116)).
+
+This has limits. None of these projects says in writing that it removes markdown; the ones that check the type accept only HTML, which has the same effect. OpenAI, Anthropic and Google don't publish how they process their own crawls, so none of this is a guarantee for GPTBot or ClaudeBot. HTML is the default because all of these pipelines accept it.
+
+Set `training: true` to send markdown to every known training crawler, or name single crawlers in `include`:
+
+```ts
+agentside({ routes, agents: { training: true } });
+agentside({ routes, agents: { include: ["CCBot"] } });
+```
+
+`vercelRoutes` and `writeNetlifyEdgeFunction` take the same option. `detectAgent` and `createAgentDetector` still recognise training crawlers, so your logs and your own rules keep working.
 
 ## Markdown response headers
 
@@ -100,7 +124,7 @@ Markdown responses carry these headers.
 
 `HEAD` requests get the same status and headers with an empty body.
 
-`noindex` defaults to on for `.md` URLs, so search engines index your HTML page instead of a duplicate twin. A twin that `handle` negotiates on the page URL itself, through `Accept` or a known agent, gets no `noindex` by default: for AI search crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot that response is the page, and a crawler that honors the header could drop the page from its index. If the HTML page is `noindex` itself, set `noindex: true` so its twin matches on every URL. `vercelRoutes()` has no such option: its rewrites on the page URL never send `noindex`, so leave a `noindex` page out of its `paths`. HTML responses on a path with a route get `Vary: Accept, User-Agent` too, whether they come from step 4 or fall through after a negotiated request, so shared caches never hand a twin to a browser or a page to an agent. When a negotiated request has no twin, or the twin fails, it always falls back to the HTML page, even if `Accept` lists only `text/markdown`, so an agent never ends up with an error for a page that exists. When `Accept` rules HTML out, Agentside sets it to `text/html` on the request before calling `next()`, because frameworks such as TanStack Start refuse to render a page for a request that doesn't accept HTML. Only explicit `.md` URLs answer with a markdown 404 or 503.
+`noindex` defaults to on for `.md` URLs, so search engines index your HTML page instead of a duplicate twin. A twin that `handle` negotiates on the page URL itself, through `Accept` or the user agent, gets no `noindex` by default: for AI search crawlers such as OAI-SearchBot, Claude-SearchBot and PerplexityBot that response is the page, and a crawler that honors the header could drop the page from its index. If the HTML page is `noindex` itself, set `noindex: true` so its twin matches on every URL. `vercelRoutes()` has no such option: its rewrites on the page URL never send `noindex`, so leave a `noindex` page out of its `paths`. HTML responses on a path with a route get `Vary: Accept, User-Agent` too, whether they come from step 4 or fall through after a negotiated request, so shared caches never hand a twin to a browser or a page to an agent. When a negotiated request has no twin, or the twin fails, it always falls back to the HTML page, even if `Accept` lists only `text/markdown`, so an agent never ends up with an error for a page that exists. When `Accept` rules HTML out, Agentside sets it to `text/html` on the request before calling `next()`, because frameworks such as TanStack Start refuse to render a page for a request that doesn't accept HTML. Only explicit `.md` URLs answer with a markdown 404 or 503.
 
 ## Browsers on .md URLs
 

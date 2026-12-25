@@ -39,7 +39,7 @@ Both serve the same URLs and headers, so you can convert static pages and keep r
 
 ## What you get
 
-- **Content negotiation** for `.md` URLs, `Accept: text/markdown` and known AI agent user agents, with a `Link` header on HTML pages that have a twin.
+- **Content negotiation** for `.md` URLs, `Accept: text/markdown` and known AI search crawlers and coding agents, with a `Link` header on HTML pages that have a twin.
 - **A/B variants per agent** so you can serve a different twin to a vendor, a purpose such as search or a single agent and measure what happens.
 - **Error handling that protects agents** from broken twins. A failing variant falls back to control and a failing twin falls back to your HTML page.
 - **Caching** with a TTL, request deduplication and no caching of failures.

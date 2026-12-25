@@ -5,7 +5,7 @@ import { Effect } from "effect";
 
 import { FileFailed } from "./errors.js";
 import { MARKDOWN_ACCEPTED } from "./negotiate.js";
-import { cdnAgentPattern, type VercelRoutesOptions } from "./vercel.js";
+import { cdnAgentPatterns, type VercelRoutesOptions } from "./vercel.js";
 import { VIEWER_CSP, viewerPage, wantsViewer } from "./viewer.js";
 
 export type NetlifyEdgeFunctionOptions = VercelRoutesOptions;
@@ -18,7 +18,8 @@ export interface WriteNetlifyEdgeFunctionOptions extends NetlifyEdgeFunctionOpti
 
 interface EdgeSettings {
   readonly accept: string;
-  readonly agents: string | null;
+  readonly known: string | null;
+  readonly twin: string | null;
   readonly pages: readonly string[] | null;
   readonly origin: string;
   readonly llms: boolean;
@@ -33,7 +34,8 @@ interface EdgeContext {
 function createHandler(settings: EdgeSettings, render: typeof viewerPage, browser: typeof wantsViewer) {
   const TWIN_REQUEST = "X-Agentside-Twin";
   const accept = new RegExp(settings.accept, "i");
-  const agents = settings.agents === null ? null : new RegExp(settings.agents, "i");
+  const known = settings.known === null ? null : new RegExp(settings.known, "i");
+  const twinAgents = settings.twin === null ? null : new RegExp(settings.twin, "i");
   const pages = settings.pages === null ? null : new Set(settings.pages);
   const describedby = settings.llms ? ['</llms.txt>; rel="describedby"; type="text/plain"'] : [];
   const links = (value: string) => [value, ...describedby].join(", ");
@@ -89,7 +91,7 @@ function createHandler(settings: EdgeSettings, render: typeof viewerPage, browse
       if (request.headers.has(TWIN_REQUEST) || (pages && !pages.has(page))) return undefined;
       const response = await context.next();
       if (!response.ok) return response;
-      const isAgent = agents !== null && agents.test(request.headers.get("user-agent") ?? "");
+      const isAgent = known !== null && known.test(request.headers.get("user-agent") ?? "");
       if (settings.viewer && !isAgent && browser(request.headers.get("accept"))) {
         const markdown = request.method === "HEAD" ? "" : await response.text();
         const headers = new Headers(response.headers);
@@ -113,7 +115,7 @@ function createHandler(settings: EdgeSettings, render: typeof viewerPage, browse
     if (page === null) return undefined;
 
     const wantsMarkdown =
-      accept.test(request.headers.get("accept") ?? "") || (agents !== null && agents.test(request.headers.get("user-agent") ?? ""));
+      accept.test(request.headers.get("accept") ?? "") || (twinAgents !== null && twinAgents.test(request.headers.get("user-agent") ?? ""));
 
     if (wantsMarkdown) {
       const twin = new URL(twinOf(page), url);
@@ -138,7 +140,7 @@ export function netlifyEdgeFunction(paths?: readonly string[], options: NetlifyE
   const pages = paths ? [...new Set(paths.map((path) => (path === "/" ? "/" : path.replace(/\/+$/, ""))))] : null;
   const settings: EdgeSettings = {
     accept: MARKDOWN_ACCEPTED.source,
-    agents: cdnAgentPattern(options.agents),
+    ...cdnAgentPatterns(options.agents),
     pages,
     origin: (options.siteUrl ?? "").replace(/\/+$/, ""),
     llms: options.llms ?? false,

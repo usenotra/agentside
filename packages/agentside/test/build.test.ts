@@ -189,11 +189,14 @@ describe("vercelRoutes", () => {
   const conditionValue = (routes: ReturnType<typeof vercelRoutes>["routes"], key: string, field: "has" | "missing" = "has") =>
     routes.flatMap((route) => ("dest" in route && route[field] ? route[field] : [])).find((condition) => condition.key === key)?.value ?? "";
 
-  test("the user agent rule matches the same agents as detectAgent, in any case", () => {
+  test("the user agent rule matches the agents that get twins, in any case", () => {
     const value = conditionValue(vercelRoutes().routes, "user-agent");
     expect(matches(value, "Claude-User (claude-code/2.1.3; +https://support.anthropic.com/)")).toBe(true);
-    expect(matches(value, "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)")).toBe(true);
-    expect(matches(value, "Mozilla/5.0 (compatible; GPTBOT/1.4)")).toBe(true);
+    expect(matches(value, "Mozilla/5.0 (compatible; OAI-SearchBot/1.3; +https://openai.com/searchbot)")).toBe(true);
+    expect(matches(value, "Mozilla/5.0 (compatible; OAI-SEARCHBOT/1.3)")).toBe(true);
+    expect(matches(value, "Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)")).toBe(false);
+    const all = conditionValue(vercelRoutes(undefined, { agents: { training: true } }).routes, "user-agent");
+    expect(matches(all, "Mozilla/5.0 (compatible; GPTBOT/1.4)")).toBe(true);
     expect(matches(value, "Cursor/1.2.3 (darwin arm64)")).toBe(true);
     expect(matches(value, "Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")).toBe(false);
     expect(matches(value, "curl/8.7.1")).toBe(false);
@@ -205,9 +208,9 @@ describe("vercelRoutes", () => {
   });
 
   test("the agents option reaches the routes, and agents: false drops the rule", () => {
-    const custom = conditionValue(vercelRoutes(undefined, { agents: { include: ["curl/"], exclude: ["GPTBot"] } }).routes, "user-agent");
+    const custom = conditionValue(vercelRoutes(undefined, { agents: { include: ["curl/"], exclude: ["OAI-SearchBot"] } }).routes, "user-agent");
     expect(matches(custom, "curl/8.7.1")).toBe(true);
-    expect(matches(custom, "compatible; GPTBot/1.4")).toBe(false);
+    expect(matches(custom, "compatible; OAI-SearchBot/1.3")).toBe(false);
     expect(conditionValue(vercelRoutes(undefined, { agents: false }).routes, "user-agent")).toBe("");
   });
 
