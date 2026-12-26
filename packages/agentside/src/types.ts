@@ -116,6 +116,11 @@ export interface AgentsideConfig {
   readonly onError?: (error: unknown, path: string) => void;
 }
 
+export interface ProxyOptions {
+  readonly target: string;
+  readonly onError?: (error: unknown) => void;
+}
+
 export interface NotFoundContext {
   readonly path: string;
   readonly request: Request;

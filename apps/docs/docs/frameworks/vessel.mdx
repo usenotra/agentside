@@ -1,0 +1,127 @@
+---
+title: Vessel
+description: Put Agentside in front of a Vessel server to serve markdown twins of its pages, or convert a static export.
+---
+
+<Icon icon="/logos/vessel.svg" size={40} label="Vessel" />
+
+[Vessel](https://vesseljs.com) is a React framework with file-based routing. It has no middleware, so Agentside runs in front of it: a small Node server answers agents with markdown and passes every other request to Vessel. If you export your site as static files, skip to [Static output](#static-output).
+
+Vessel is in alpha. This guide was tested with `vessel-react` 0.2.0-alpha.18 and needs `@usenotra/agentside` 0.8.0 or later.
+
+## Install
+
+```bash
+npm install @usenotra/agentside
+```
+
+## Define the twins
+
+`fromHtml()` fetches the rendered page from Vessel and converts its `<main>`, so you don't have to write markdown. A route with a string or a function overrides it for one page.
+
+```js agentside.mjs
+import { agentside, fromHtml } from "@usenotra/agentside";
+
+export const target = process.env.VESSEL_TARGET ?? "http://127.0.0.1:3001";
+
+export const twins = agentside({
+  siteUrl: "https://acme.dev",
+  routes: {
+    "/": "# Acme\n\nAcme sends invoices your customers actually pay.",
+    "/[...path]": fromHtml({
+      origins: [target],
+      url: ({ path }) => `${target}${path}`,
+    }),
+  },
+  skip: ["/api", "/_bless"],
+  llms: { title: "Acme", paths: ["/", "/pricing", "/blog/hello"] },
+});
+```
+
+- `siteUrl` is your public origin. Canonical links and `llms.txt` use it.
+- `/_bless` is where Vessel serves its browser code.
+- `fromHtml()` fetches pages without the visitor's cookies, so a twin only contains what a signed-out visitor sees. Twins are cached for five minutes by default. Add private sections to `skip`.
+- The example fetches the page without its query string. If a page's content depends on one, build the `url` with `searchParams` from the context.
+
+## Start both servers
+
+`proxy()` turns the twins into a request listener for `node:http`. This script starts Vessel on port 3001, where only the local machine can reach it, and listens on `PORT` or 3000.
+
+```js server.mjs
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+
+import { proxy } from "@usenotra/agentside/node";
+
+import { target, twins } from "./agentside.mjs";
+
+const [mode = "start", ...flags] = process.argv.slice(2);
+const { hostname, port } = new URL(target);
+const args = ["node_modules/.bin/vessel", mode, "--host", hostname, "--port", port, ...flags];
+const vessel = spawn(process.execPath, args, { stdio: "inherit" });
+
+vessel.on("exit", (code) => process.exit(code ?? 1));
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => vessel.kill(signal));
+
+createServer(proxy(twins, { target, onError: console.error })).listen(process.env.PORT ?? 3000);
+```
+
+```json package.json
+{
+  "scripts": {
+    "dev": "node server.mjs dev --no-open",
+    "build": "vessel build",
+    "start": "node server.mjs start"
+  }
+}
+```
+
+Run `npm run dev` and open `http://localhost:3000`. Vessel prints its own address on port 3001, which skips Agentside. Extra flags reach Vessel, so `npm start -- --engine node` still picks the Node engine. Hot reload works on the page itself, but a converted twin stays cached for five minutes. Set `cache: false` while you edit pages if you want to see changes in the markdown right away.
+
+The proxy keeps the `Host` header, so Vessel's same-origin check for form actions keeps working. Streamed pages, uploads, compressed responses and hot reload pass through too. Client navigation asks for `application/vnd.vessel+json`, which Agentside hands to Vessel.
+
+Behind an HTTPS proxy, set `VESSEL_ORIGIN` to your public origin as [Vessel's deployment guide](https://vesseljs.com/deployment) describes.
+
+## Deploy the container
+
+The starter's `Dockerfile.vercel` starts Vessel directly. In its last stage, copy the two files and start `server.mjs` instead:
+
+```dockerfile Dockerfile.vercel
+COPY --from=build /app/server.mjs /app/agentside.mjs ./
+ENTRYPOINT ["node", "server.mjs", "start"]
+```
+
+On Render or Railway, use `npm start -- --engine node` as the start command. Drop the `--host 0.0.0.0` from Vessel's guide: `server.mjs` already listens on every interface, and Vessel should stay private.
+
+## Static output
+
+`vessel export` writes the whole site to `dist`. Convert a copy of that folder, because the next export stops with an error when it finds files in `dist` that it didn't write.
+
+```js scripts/agentside.mjs
+import { cp, rm } from "node:fs/promises";
+
+import { prerenderHtml } from "@usenotra/agentside/build";
+
+await rm("site", { recursive: true, force: true });
+await cp("dist", "site", { recursive: true });
+await prerenderHtml({ dir: "site", siteUrl: "https://acme.dev", llms: { title: "Acme" } });
+```
+
+```bash
+npm run export && node scripts/agentside.mjs
+```
+
+Deploy `site` instead of `dist` and add it to `.gitignore`. Every page now has a `.md` file next to it. To send agents to those files from the page URL as well, add the routes for your host from [Static sites](/static-sites#negotiating-at-the-cdn).
+
+Set `VESSEL_ORIGIN` for the export if a loader builds links from `request.url`. Without it, Vessel uses `http://localhost`, and those links end up in your twins.
+
+## Check it
+
+With the server running, ask for a page both ways:
+
+```bash
+curl http://localhost:3000/pricing.md
+curl -H "Accept: text/markdown" http://localhost:3000/pricing
+```
+
+After you deploy, run [`agentside check`](/verifying) against the live URL.
