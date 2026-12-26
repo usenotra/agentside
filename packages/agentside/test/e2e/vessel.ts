@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -152,6 +153,24 @@ describe.each([
     expect(await get("/pricing").then(() => "up", () => "down")).toBe("down");
   });
 });
+
+test("a taken port stops the server without leaving Vessel running", async () => {
+  const blocker = createServer();
+  await new Promise<void>((resolve) => blocker.listen(0, resolve));
+  const { port } = blocker.address() as AddressInfo;
+  const inner = await freePort();
+  const child = Bun.spawn(["node", "server.mjs", "start"], {
+    cwd: app,
+    env: { ...process.env, PORT: String(port), VESSEL_TARGET: `http://127.0.0.1:${inner}` },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  expect(await child.exited).not.toBe(0);
+  await Bun.sleep(1500);
+  const left = await fetch(`http://127.0.0.1:${inner}/pricing`).then(() => "running", () => "stopped");
+  await new Promise((resolve) => blocker.close(resolve));
+  expect(left).toBe("stopped");
+}, 15_000);
 
 test("a static export converts twice without breaking the next export", async () => {
   await rm(join(app, "app", "contact"), { recursive: true });
