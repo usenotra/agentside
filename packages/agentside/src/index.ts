@@ -25,6 +25,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 const RESERVED = ["/api", "/_next"];
 const ASSET_EXTENSION =
   /\.(avif|bmp|css|csv|cjs|eot|gif|gz|ico|jpe?g|js|json|map|mjs|mp3|mp4|ogg|otf|pdf|png|rss|svg|tiff?|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?|xml|zip)$/i;
+const VENDOR_TYPE = /(^|,)\s*application\/vnd\./i;
 const ACCEPTS_HTML = /(^|,)\s*(\*\/\*|text\/html)/i;
 
 function requestHtml(request: Request) {
@@ -306,6 +307,7 @@ export function agentside(config: AgentsideConfig) {
       }
 
       if (format === null && !agent) {
+        if (VENDOR_TYPE.test(accept ?? "")) return setHeaders(await next(), { Vary: "Accept, User-Agent" });
         return new Response("Not Acceptable\n\nSupported: text/html, text/markdown\n", {
           status: 406,
           headers: { "Content-Type": "text/plain; charset=utf-8", Vary: "Accept, User-Agent" },

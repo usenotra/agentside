@@ -1,6 +1,6 @@
 ---
 title: API reference
-description: Every export of @usenotra/agentside, @usenotra/agentside/effect and @usenotra/agentside/build with its signature and defaults.
+description: Every export of @usenotra/agentside, @usenotra/agentside/effect, @usenotra/agentside/node and @usenotra/agentside/build with its signature and defaults.
 sidebar:
   order: 12
 ---
@@ -163,6 +163,24 @@ interface ServeEvent {
 `@usenotra/agentside/effect/build` exports the same `prerender`, `prerenderHtml`, `applyVercelBuildOutput`, `writeNetlifyEdgeFunction` and `check` programs, plus `formatReport`.
 
 See [Effect API](/effect) for an example.
+
+## agentside/node
+
+```ts
+function proxy(
+  twins: Pick<Agentside, "handle">,
+  options: { target: string; onError?: (error: unknown) => void }
+): (request: IncomingMessage, response: ServerResponse) => void;
+```
+
+```ts
+import { createServer } from "node:http";
+import { proxy } from "@usenotra/agentside/node";
+
+createServer(proxy(twins, { target: "http://127.0.0.1:3001" })).listen(3000);
+```
+
+`proxy` puts `handle` in front of another HTTP server, for frameworks without middleware such as [Vessel](/frameworks/vessel). Requests that don't get markdown are streamed to `target` with their original path, `Host` header and body, and the response is streamed back without being decompressed. `target` is an `http:` origin without a path. An app that can't be reached is a `502` and calls `onError`, while cached and hand-written twins keep working. It doesn't proxy WebSocket upgrades and doesn't add `X-Forwarded-*` headers.
 
 ## agentside/build
 
