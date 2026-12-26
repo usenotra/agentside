@@ -108,6 +108,15 @@ describe("which requests get markdown", () => {
     expect(response.headers.get("vary")).toBe("Accept, User-Agent");
   });
 
+  test("a framework's own vendor media type reaches the app", async () => {
+    const { response, body, seen } = await handle({}, get("/pricing", { accept: "application/vnd.vessel+json" }));
+    expect(response.status).toBe(200);
+    expect(body).toBe("<h1>html</h1>");
+    expect(seen).toHaveLength(1);
+    expect(response.headers.get("vary")).toBe("Accept, User-Agent");
+    expect(response.headers.get("link")).toBeNull();
+  });
+
   test("Accept that rules out HTML and markdown gets a 406 on a route", async () => {
     const { response } = await handle({}, get("/pricing", { accept: "application/json" }));
     expect(response.status).toBe(406);
