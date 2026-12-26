@@ -108,8 +108,12 @@ describe("which requests get markdown", () => {
     expect(response.headers.get("vary")).toBe("Accept, User-Agent");
   });
 
-  test("a framework's own vendor media type reaches the app", async () => {
-    const { response, body, seen } = await handle({}, get("/pricing", { accept: "application/vnd.vessel+json" }));
+  test.each([
+    "application/vnd.vessel+json",
+    "application/x-farm-deferred+json, application/json",
+    "text/x-component",
+  ])("a framework's own media type reaches the app: %s", async (accept) => {
+    const { response, body, seen } = await handle({}, get("/pricing", { accept }));
     expect(response.status).toBe(200);
     expect(body).toBe("<h1>html</h1>");
     expect(seen).toHaveLength(1);

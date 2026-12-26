@@ -11,7 +11,7 @@ sidebar:
 
 1. **The path ends in `.md` and matches a route.** The request is explicit, so Agentside serves the twin. A route that returns no twin gets a markdown 404 and a failing twin gets a markdown 503.
 2. **`Accept` mentions `text/markdown` (or `text/x-markdown`) or the user agent is a known search or user-action agent.** Agentside serves the twin when it exists. When it is missing or fails, the request falls through to `next()` and the visitor gets your HTML page.
-3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route, and never to a known AI agent. A vendor type such as `application/vnd.vessel+json` goes to `next()` instead, because frameworks use those for their own client navigation.
+3. **`Accept` rules out both HTML and markdown.** Agentside answers `406 Not Acceptable`. This only happens on paths that match a route, and never to a known AI agent. A custom type such as `application/vnd.vessel+json`, `application/x-farm-deferred+json` or `text/x-component` goes to `next()` instead, because frameworks use those for their own client navigation.
 4. **Everything else**, including [training crawlers](#training-crawlers), gets your HTML page from `next()`, with a `Link` header pointing at the twin when the page answered `2xx` or `304`. The link keeps the request's query string, such as `</pricing.md?plan=team>`, so it points at the same twin, minus the params the cache ignores (`utm_*`, `gclid` and the rest of `TRACKING_PARAMS`, or your `cache` settings). Error pages and redirects only get `Vary`, and a `Vary: *` from your app is left alone.
 
 ```http
@@ -48,7 +48,7 @@ agentside({ routes, accept: "q-value" });
 | `text/html, text/markdown;q=0.5` | Markdown | HTML |
 | `text/html, text/markdown;q=0` | HTML | HTML |
 | `application/json` | 406 on a route path | 406 on a route path |
-| `application/vnd.*` | Your app | Your app |
+| `application/vnd.*`, `application/x-*`, `text/x-component` | Your app | Your app |
 
 The same logic is exported as `negotiateFormat(accept, mode)`, which returns `"markdown"`, `"html"` or `null`. Unlike `handle`, its `mode` defaults to `"q-value"`.
 

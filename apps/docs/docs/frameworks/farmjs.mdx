@@ -1,0 +1,111 @@
+---
+title: Farm.js
+description: Add Agentside to Farm.js middleware to serve markdown to agents by user agent, write twins by hand and test variants.
+---
+
+<Icon icon="/logos/farmjs.svg" size={40} label="Farm.js" />
+
+[Farm.js](https://farmjs.dev) is a full-stack framework built on Vite and Nitro. It already converts every page to markdown and serves it at the page's `.md` URL or for `Accept: text/markdown`, so check whether you need more than that before you add Agentside.
+
+| | Farm.js | With Agentside |
+| --- | --- | --- |
+| `.md` URLs and `Accept: text/markdown` | Yes | Yes |
+| Markdown for [known agents](/negotiation#agent-detection) that don't ask for it | No, they get HTML | Yes |
+| Hand-written markdown | A `page.md` file next to the page | A string or a function, so it can come from your CMS |
+| [Variants](/variants) per agent | No | Yes |
+| `data-ai-ignore` and `data-ai-content` | No | Yes |
+| Dynamic routes in `llms.txt` | No | Yes, the ones you list |
+
+This guide was tested with `@farm.js/core` 0.2.18 and needs `@usenotra/agentside` 0.8.0 or later.
+
+## Install
+
+```bash
+npm install @usenotra/agentside
+```
+
+## Define the twins
+
+`fromHtml()` fetches the rendered page from your own server and converts its `<main>`. A route with a string or a function overrides it for one page.
+
+```ts src/lib/agentside.ts
+import { agentside, fromHtml } from "@usenotra/agentside";
+
+const target = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+
+export const twins = agentside({
+  siteUrl: "https://acme.dev",
+  routes: {
+    "/": "# Acme\n\nAcme sends invoices your customers actually pay.",
+    "/[...path]": fromHtml({
+      origins: [target],
+      url: ({ path }) => `${target}${path}`,
+    }),
+  },
+  skip: ["/api", "/docs", "/account", "/__farm"],
+  llms: { title: "Acme", paths: ["/", "/pricing", "/blog/hello"] },
+  linkHeader: false,
+});
+```
+
+- `siteUrl` is your public origin. Canonical links and `llms.txt` use it.
+- `target` has to be the address your server listens on. If you run `farm dev --port 4000`, set `PORT=4000` as well.
+- `skip` leaves paths to Farm.js, which still serves its own markdown for them. Add private sections such as `/account` here. `/docs` belongs in the list if you use the Farm.js docs engine, because its markdown comes straight from your source files. `/__farm` is where the dev server loads page data.
+- `llms` replaces the `llms.txt` that Farm.js generates. Leave the option out if you want to keep that one, for example because it lists your docs.
+- `linkHeader: false` avoids a duplicate, since Farm.js already sends a `Link` header that points to the `.md` URL.
+
+`fromHtml()` fetches pages without the visitor's cookies, so a twin only contains what a signed-out visitor sees. Twins are cached for five minutes by default. Set `cache: false` while you edit pages if you want to see changes in the markdown right away.
+
+## Add the middleware
+
+Farm.js middleware can answer a request, but it doesn't get to see the rendered page. The middleware therefore gives `handle` an empty response to stand in for the page. If `handle` returns that same response, the middleware copies its `Vary` header and lets Farm.js render the page.
+
+```ts src/app/middleware.ts
+import type { RequestMiddlewareContext } from "@farm.js/core/middleware";
+
+import { twins } from "../lib/agentside";
+
+export async function middleware(request: Request, context: RequestMiddlewareContext) {
+  const page = new Response();
+  const response = await twins.handle(request, async () => page);
+  if (response !== page) return response;
+  for (const [name, value] of page.headers) context.headers.set(name, value);
+}
+```
+
+If you already have a root `src/app/middleware.ts`, call `twins.handle` at the start of it.
+
+## Prerendered pages
+
+Middleware never sees a static file, so Farm.js stops prerendering every page the middleware may run for, including those with `dynamic = "force-static"`. It renders them for each request instead and sends them with `Cache-Control: private, no-store`, which also keeps a CDN from caching them.
+
+If a page matters more as a static file, exclude it from the middleware:
+
+```ts src/app/middleware.ts
+export const config = { exclude: ["/about"] };
+```
+
+Farm.js prerenders `/about` again. Its twin is still served at `/about.md`, but an agent that requests `/about` without asking for markdown gets the HTML.
+
+Farm.js also accepts `cache: "public"` in this config, which lets a CDN cache pages behind the middleware. A CDN answers from its cache before the middleware runs, so only use it if the CDN includes `Accept` and `User-Agent` in its cache key. Otherwise agents can get cached HTML.
+
+## Deploy to a serverless host
+
+A function on Vercel, Netlify or Cloudflare has no local port to fetch from. Use `fromHtml()` without options there, and it fetches pages from `siteUrl` instead:
+
+```ts src/lib/agentside.ts
+"/[...path]": fromHtml(),
+```
+
+Preview deployments then convert the pages of your live site, because that is where `siteUrl` points.
+
+## Check it
+
+Start the server and request a page as an agent that doesn't ask for markdown, then request its `.md` URL:
+
+```bash
+curl -A "Claude-User" http://localhost:3000/pricing
+curl http://localhost:3000/pricing.md
+```
+
+Both responses have an `X-Agentside-Variant` header. If it is missing, the markdown came from Farm.js. After you deploy, run [`agentside check`](/verifying) against the live URL.
