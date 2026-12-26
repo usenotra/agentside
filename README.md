@@ -45,7 +45,7 @@ Agentside covers what [Dualmark](https://github.com/dodopayments/dualmark) does 
 - **Markdown can come from another server.** `remote()` fetches it from a CMS or another deployment, with a timeout and with retries on network errors and 5xx responses.
 - **Markdown can come from your HTML.** If you have no markdown, `fromHtml()` fetches the page from your `siteUrl` and converts it at request time. The result is cached like any other twin, and failed fetches are retried.
 - **Each agent can get its own variant.** You can show ChatGPT one version and Claude another, and an agent gets the original if its variant fails. The `X-Agentside-Variant` header names the variant in every response, and `onServe` runs each time one is served.
-- **It runs outside Next.js.** The same handler works in TanStack Start, Astro, Hono, Next.js middleware, Bun and Workers.
+- **It runs outside Next.js.** The same handler works in TanStack Start, Astro, Hono, [Farm.js](https://useagentside.com/docs/frameworks/farmjs), Next.js middleware, Bun and Workers. If your framework has no middleware, as with [Vessel](https://useagentside.com/docs/frameworks/vessel), `proxy()` from `@usenotra/agentside/node` runs Agentside in front of your server.
 - **Errors are typed.** `@usenotra/agentside/effect` exports the Effect program with its `NotFound`, `RenderFailed`, `RemoteFailed` and `SourceTimeout` errors.
 
 If you use Gauge's agent-readable today, follow [Migrating from agent-readable](https://useagentside.com/docs/migrating-from-agent-readable).
