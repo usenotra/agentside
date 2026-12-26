@@ -41,18 +41,20 @@ export function remote(
   return { _tag: "remote", url, ...options };
 }
 
-function setHeaders(response: Response, headers: Record<string, string>) {
+function setHeaders(response: Response, headers: { Link?: string; Vary: string }) {
   try {
-    for (const [name, value] of Object.entries(headers)) {
-      const existing = response.headers.get(name);
-      if (name === "Vary" && existing) {
-        const tokens = existing.toLowerCase().split(",").map((token) => token.trim());
-        if (tokens.includes("*")) continue;
-        const missing = value.split(", ").filter((token) => !tokens.includes(token.toLowerCase()));
-        if (missing.length > 0) response.headers.set(name, `${existing}, ${missing.join(", ")}`);
-      } else {
-        response.headers.set(name, existing && name === "Link" ? `${existing}, ${value}` : value);
-      }
+    if (headers.Link) {
+      const link = response.headers.get("Link");
+      response.headers.set("Link", link ? `${link}, ${headers.Link}` : headers.Link);
+    }
+    const existing = response.headers.get("Vary");
+    if (!existing) {
+      response.headers.set("Vary", headers.Vary);
+    } else {
+      const tokens = existing.toLowerCase().split(",").map((token) => token.trim());
+      if (tokens.includes("*")) return response;
+      const missing = headers.Vary.split(", ").filter((token) => !tokens.includes(token.toLowerCase()));
+      if (missing.length > 0) response.headers.set("Vary", `${existing}, ${missing.join(", ")}`);
     }
     return response;
   } catch {
@@ -315,8 +317,10 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(response, { Vary: "Accept, User-Agent" });
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
+      const twin = toMarkdownPath(pathname).replace(/^\/{2,}/, "/");
+      const link = `<${twin}${search ? linkSearch(url) : ""}>; rel="alternate"; type="text/markdown"`;
       return setHeaders(response, {
-        Link: [`<${toMarkdownPath(pathname).replace(/^\/{2,}/, "/")}${linkSearch(url)}>; rel="alternate"; type="text/markdown"`, ...(llms ? [LLMS_LINK] : [])].join(", "),
+        Link: llms ? `${link}, ${LLMS_LINK}` : link,
         Vary: "Accept, User-Agent",
       });
     },

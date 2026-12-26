@@ -265,6 +265,15 @@ describe("markdown response headers", () => {
     expect(response.headers.get("vary")).toBe("Cookie, Accept, User-Agent");
   });
 
+  test("a 304 keeps existing links and adds only missing Vary tokens", async () => {
+    const md = agentside({ routes });
+    const response = await md.handle(get("/pricing", { accept: BROWSER_ACCEPT }), async () =>
+      new Response(null, { status: 304, headers: { Link: "</style.css>; rel=preload", Vary: "Cookie, ACCEPT" } })
+    );
+    expect(response.headers.get("link")).toBe('</style.css>; rel=preload, </pricing.md>; rel="alternate"; type="text/markdown"');
+    expect(response.headers.get("vary")).toBe("Cookie, ACCEPT, User-Agent");
+  });
+
   test("app responses with immutable headers are copied, not broken", async () => {
     // Workers and browsers make fetch() and Response.redirect() headers immutable; Bun doesn't, so fake it.
     class ImmutableHeaders extends Headers {
