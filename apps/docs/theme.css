@@ -1,0 +1,36 @@
+article:has(> .title-logo) {
+  --title-logo-size: 2.5rem;
+  --title-logo-step: 3.375rem;
+  --title-line-height: 3.3rem;
+  position: relative;
+}
+
+article:has(> .title-logo) > h1 {
+  padding-inline-start: var(--title-logo-step);
+}
+
+article:has(> .title-logo-second) > h1 {
+  padding-inline-start: calc(2 * var(--title-logo-step));
+}
+
+.prose > .title-logo {
+  position: absolute;
+  inset-block-start: calc((var(--title-line-height) - var(--title-logo-size)) / 2);
+  inset-inline-start: 0;
+  width: var(--title-logo-size);
+  height: var(--title-logo-size);
+  margin: 0;
+  object-fit: contain;
+}
+
+.prose > .title-logo-second {
+  inset-inline-start: var(--title-logo-step);
+}
+
+@media (width <= 640px) {
+  article:has(> .title-logo) {
+    --title-logo-size: 2rem;
+    --title-logo-step: 2.625rem;
+    --title-line-height: 2.475rem;
+  }
+}
