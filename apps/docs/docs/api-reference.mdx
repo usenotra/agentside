@@ -180,7 +180,9 @@ import { proxy } from "@usenotra/agentside/node";
 createServer(proxy(twins, { target: "http://127.0.0.1:3001" })).listen(3000);
 ```
 
-`proxy` puts `handle` in front of another HTTP server, for frameworks without middleware such as [Vessel](/frameworks/vessel). Requests that don't get markdown are streamed to `target` with their original path, `Host` header and body, and the response is streamed back without being decompressed. `target` is an `http:` origin without a path. An app that can't be reached is a `502` and calls `onError`, while cached and hand-written twins keep working. It doesn't proxy WebSocket upgrades and doesn't add `X-Forwarded-*` headers.
+`proxy` puts `handle` in front of another HTTP server, for frameworks without middleware such as [Vessel](/frameworks/vessel). It streams every request that doesn't get markdown to `target` with the original path, `Host` header and body, and streams the response back without decompressing it. `target` has to be an `http:` origin without a path.
+
+If `proxy` can't reach the app, it calls `onError` and answers with a `502`, but it still serves cached and hand-written twins. It doesn't proxy WebSocket upgrades or add `X-Forwarded-*` headers.
 
 ## agentside/build
 
