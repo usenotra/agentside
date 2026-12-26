@@ -5,7 +5,7 @@ sidebar:
   order: 11
 ---
 
-<Icon icon="/logos/gauge.svg" size={40} label="Gauge" />
+<Icon icon="/logos/gauge.svg" size={40} label="Gauge" class="title-logo" />
 
 [agent-readable](https://github.com/gauge-sh/agent-readable) by Gauge serves markdown in two ways. Its CLI converts a static HTML export and writes a Vercel or Netlify artifact, and its runtime handlers call a `resolve` function on every markdown request. Agentside covers both: `prerenderHtml` and the CDN helpers from `@usenotra/agentside/build` replace the CLI, and `agentside({ routes })` with `handle` replaces the runtime handlers. This guide is written against agent-readable 0.5.0.
 
