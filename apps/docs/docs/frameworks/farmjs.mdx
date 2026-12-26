@@ -16,7 +16,7 @@ description: Add Agentside to Farm.js middleware to serve markdown to agents by 
 | `data-ai-ignore` and `data-ai-content` | No | Yes |
 | Dynamic routes in `llms.txt` | No | Yes, the ones you list |
 
-This guide was tested with `@farm.js/core` 0.2.18 and needs `@usenotra/agentside` 0.8.0 or later.
+We tested this guide with `@farm.js/core` 0.2.18, and it needs `@usenotra/agentside` 0.8.0 or later.
 
 ## Install
 
@@ -48,17 +48,17 @@ export const twins = agentside({
 });
 ```
 
-- `siteUrl` is your public origin. Canonical links and `llms.txt` use it.
+- `siteUrl` is your public origin, which Agentside uses in canonical links and `llms.txt`.
 - `target` has to be the address your server listens on. If you run `farm dev --port 4000`, set `PORT=4000` as well.
-- `skip` leaves paths to Farm.js, which still serves its own markdown for them. Add private sections such as `/account` here. `/docs` belongs in the list if you use the Farm.js docs engine, because its markdown comes straight from your source files. `/__farm` is where the dev server loads page data.
+- `skip` lists the paths that Farm.js handles alone, and it still serves its own markdown for them. Add your private sections, such as `/account` in this example. Keep `/docs` in the list if you use the Farm.js docs engine, because that engine serves the markdown you wrote. Keep `/__farm` too, because the dev server loads page data from it.
 - `llms` replaces the `llms.txt` that Farm.js generates. Leave the option out if you want to keep that one, for example because it lists your docs.
-- `linkHeader: false` avoids a duplicate, since Farm.js already sends a `Link` header that points to the `.md` URL.
+- `linkHeader: false` avoids a duplicate, because Farm.js already sends a `Link` header that points to the `.md` URL.
 
-`fromHtml()` fetches pages without the visitor's cookies, so a twin only contains what a signed-out visitor sees. Twins are cached for five minutes by default. Set `cache: false` while you edit pages if you want to see changes in the markdown right away.
+`fromHtml()` fetches pages without the visitor's cookies, so a twin only contains what a signed-out visitor sees. Agentside caches each twin for five minutes by default. If you want to see your edits in the markdown right away, set `cache: false` during development.
 
 ## Add the middleware
 
-Farm.js middleware can answer a request, but it doesn't get to see the rendered page. The middleware therefore gives `handle` an empty response to stand in for the page. If `handle` returns that same response, the middleware copies its `Vary` header and lets Farm.js render the page.
+Farm.js middleware can answer a request, but it has no access to the rendered page. The middleware therefore gives `handle` an empty response to stand in for the page. If `handle` returns that same response, the middleware copies its `Vary` header and lets Farm.js render the page.
 
 ```ts src/app/middleware.ts
 import type { RequestMiddlewareContext } from "@farm.js/core/middleware";
@@ -79,13 +79,13 @@ If you already have a root `src/app/middleware.ts`, call `twins.handle` at the s
 
 Middleware never sees a static file, so Farm.js stops prerendering every page the middleware may run for, including those with `dynamic = "force-static"`. It renders them for each request instead and sends them with `Cache-Control: private, no-store`, which also keeps a CDN from caching them.
 
-If a page matters more as a static file, exclude it from the middleware:
+If you want a page to stay a static file, exclude it from the middleware:
 
 ```ts src/app/middleware.ts
 export const config = { exclude: ["/about"] };
 ```
 
-Farm.js prerenders `/about` again. Its twin is still served at `/about.md`, but an agent that requests `/about` without asking for markdown gets the HTML.
+Farm.js then prerenders `/about` again. Agentside still serves its twin at `/about.md`, but an agent that requests `/about` without asking for markdown gets the HTML.
 
 Farm.js also accepts `cache: "public"` in this config, which lets a CDN cache pages behind the middleware. A CDN answers from its cache before the middleware runs, so only use it if the CDN includes `Accept` and `User-Agent` in its cache key. Otherwise agents can get cached HTML.
 
@@ -108,4 +108,4 @@ curl -A "Claude-User" http://localhost:3000/pricing
 curl http://localhost:3000/pricing.md
 ```
 
-Both responses have an `X-Agentside-Variant` header. If it is missing, the markdown came from Farm.js. After you deploy, run [`agentside check`](/verifying) against the live URL.
+Both responses have an `X-Agentside-Variant` header. If the header is missing, the response came from Farm.js. After you deploy, run [`agentside check`](/verifying) against the live URL.
