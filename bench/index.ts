@@ -8,7 +8,7 @@ import { bench, do_not_optimize, group, run, summary } from "mitata";
 const ROUTE_COUNT = 200;
 const BODY = `# Pricing\n\nOur plans start at €29 – “Starter” includes everything… ${"lorem ipsum ".repeat(400)}`;
 const BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const BOT_UA = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Meta-ExternalAgent/1.1)";
+const BOT_UA = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ChatGPT-User/1.0; +https://openai.com/bot)";
 const BROWSER_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
 
 const paths = Array.from({ length: ROUTE_COUNT }, (_, i) => `/page-${i}`);
