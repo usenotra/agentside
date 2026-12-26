@@ -50,27 +50,27 @@ Coming from Gauge's agent-readable instead? See [Migrating from agent-readable](
 
 ## Benchmarks
 
-`bun run bench` compares the current agentside with [agent-readable](https://github.com/gauge-sh/agent-readable) 0.5.0 (runtime handler, `userAgents: true`) and `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.5 (Apple M5). Lower is better.
+`bun run bench` compares the current agentside with [agent-readable](https://github.com/gauge-sh/agent-readable) 0.5.0 (runtime handler, `userAgents: true`) and `@dualmark/core` and `@dualmark/nextjs` 0.11.0 on Bun 1.4.5 (Apple M5). Numbers are medians of three runs, and lower is better.
 
-| Scenario | Dualmark | agent-readable | Agentside |
+| Scenario | Dualmark by Dodo Payments | agent-readable by Gauge | Agentside |
 | --- | --- | --- | --- |
-| Agent detection, browser user agent | 590 ns | 333 ns | 182 ns |
-| Agent detection, AI bot user agent | 534 ns | 305 ns | 171 ns |
-| Accept negotiation, browser header | 435 ns | 379 ns | 2.7 ns |
-| Unicode normalisation, 5 KB of markdown | 21.8 µs | not supported | 1.23 µs |
-| Browser request that gets HTML | 1.83 µs | 2.36 µs | 1.42 µs |
-| Agent request, route 200 of 200 | 38.6 µs | 2.07 µs | 1.99 µs (10.1 µs without cache) |
-| `.md` request on a parameterised route | 37.1 µs | 1.95 µs | 1.49 µs (9.6 µs without cache) |
+| Agent detection, browser user agent | 616 ns | 351 ns | 189 ns |
+| Agent detection, ChatGPT-User | 113 ns | 152 ns | 167 ns |
+| Accept negotiation, browser header | 448 ns | 391 ns | 2.8 ns |
+| Unicode normalisation, 5 KB of markdown | 22.7 µs | not supported | 1.27 µs |
+| Browser request that gets HTML | 1.92 µs | 2.48 µs | 1.18 µs |
+| Agent request, route 200 of 200 | 38.5 µs | 1.97 µs | 2.35 µs (11.0 µs without cache) |
+| `.md` request on a parameterised route | 38.4 µs | 2.08 µs | 1.55 µs (10.0 µs without cache) |
 
 The detection rows give every iteration a different user agent, the real one plus a counter suffix that matches no pattern, so no library can reuse a result from a repeated input.
 
-A cache hit skips Effect entirely and answers from a plain map. Without the cache agent-readable is faster, since it returns the resolver's string as it is, with no Unicode normalisation, token count, variants or fallback to the HTML page when the resolver fails.
+A cache hit skips Effect entirely and answers from a plain map. On the agent request row agent-readable is faster even than a cache hit, and without the cache it is faster on both markdown rows, since it returns the resolver's string as it is, with no Unicode normalisation, token count, variants or fallback to the HTML page when the resolver fails.
 
-Agentside checks about 90 agent patterns to Dualmark's 24. A browser user agent has to be ruled out against all of them, which is why that row is the closest.
+Agentside checks about 90 agent patterns to Dualmark's 24. Dualmark and agent-readable are faster at recognising ChatGPT-User, and Agentside is faster at ruling out a browser.
 
 Failure behaviour from the same script:
 
-| Situation | Dualmark | agent-readable | Agentside |
+| Situation | Dualmark by Dodo Payments | agent-readable by Gauge | Agentside |
 | --- | --- | --- | --- |
 | Agent requests a page whose render throws | throws | throws | HTML page (200) |
 | Agent requests a page with no markdown twin | 404 | 404 | HTML page (200) |

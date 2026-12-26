@@ -10,8 +10,8 @@ import TextLink from "../ui/TextLink.astro";
 <Section id="benchmarks">
   <SectionHead title="Benchmarks against agent-readable and Dualmark.">
     Agentside, agent-readable 0.5.0 and Dualmark 0.11 ran through the same harness on Bun 1.4.5 and an Apple M5, and
-    lower numbers are better. With the cache off agent-readable is faster, since it returns your resolver's string as
-    it is, with no Unicode normalization, token count, variants or fallback to your HTML page.
+    lower numbers are better. agent-readable is faster at serving an agent a page, since it returns your resolver's
+    string as it is, with no Unicode normalization, token count, variants or fallback to your HTML page.
   </SectionHead>
   <Frame class="table-scroll">
     <table>
