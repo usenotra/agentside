@@ -133,7 +133,7 @@ You can mark up the HTML to control what agents read:
 | `<summary>` and `<figcaption>` | `**Summary**` and `_Caption_` paragraphs |
 | A link wrapping a heading and text (a card) | `### [Heading](url)` at the heading's own level, then the text |
 | `<pre>` code blocks, including Shiki output | A fenced block with its line breaks and language |
-| `<nav>` anywhere, `<footer>` outside `<main>`, decorative images without `alt`, scripts, styles, forms and buttons | Left out |
+| `<nav>` anywhere, `<footer>` outside `<main>`, decorative images without `alt`, scripts, styles, form fields and short action buttons such as Copy | Left out |
 
 These options control which content is converted:
 

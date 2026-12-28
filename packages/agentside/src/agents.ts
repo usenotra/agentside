@@ -122,6 +122,9 @@ const AGENTS: readonly Entry[] = [
   ["\\bSBIntuitionsBot\\/", "SBIntuitionsBot", "SB Intuitions", "training"],
 ];
 
+const MAX_REMEMBERED = 1000;
+const MAX_REMEMBERED_LENGTH = 512;
+
 interface Compiled {
   readonly source: string;
   readonly agent: Agent;
@@ -252,19 +255,32 @@ function buildDetector(options: AgentsOptions, builtIn: readonly Entry[]): Agent
     return null;
   };
 
+  const seen = new Map<string, Agent | null>();
+
+  const detectUncached = (userAgent: string) => {
+    if (!prefilter) return detectFull(userAgent);
+    const keyword = prefilter.exec(userAgent)?.[0];
+    if (keyword === undefined) return null;
+    for (const candidate of candidates.get(keyword.toLowerCase()) ?? []) {
+      if (candidate.regex.test(userAgent)) return candidate.agent;
+    }
+    // The first keyword belonged to no matching pattern, such as "Cursor/" in prose; another may still match.
+    return detectFull(userAgent);
+  };
+
   return {
     agents,
     pattern,
     detect(userAgent) {
       if (!userAgent) return null;
-      if (!prefilter) return detectFull(userAgent);
-      const keyword = prefilter.exec(userAgent)?.[0];
-      if (keyword === undefined) return null;
-      for (const candidate of candidates.get(keyword.toLowerCase()) ?? []) {
-        if (candidate.regex.test(userAgent)) return candidate.agent;
+      const known = seen.get(userAgent);
+      if (known !== undefined) return known;
+      const agent = detectUncached(userAgent);
+      if (userAgent.length <= MAX_REMEMBERED_LENGTH) {
+        if (seen.size >= MAX_REMEMBERED) seen.clear();
+        seen.set(userAgent, agent);
       }
-      // The first keyword belonged to no matching pattern, such as "Cursor/" in prose; another may still match.
-      return detectFull(userAgent);
+      return agent;
     },
   };
 }

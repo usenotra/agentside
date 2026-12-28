@@ -4,8 +4,9 @@ import { dirname, join, sep } from "node:path";
 import { Effect, Result } from "effect";
 
 import { make } from "./core.js";
+import { parse } from "./dom.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
-import { htmlToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
+import { documentToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
 import { base, llmsFullTxt, llmsTxt } from "./llms.js";
 import { normalizeUnicode, staticRoutePaths, toMarkdownPath } from "./text.js";
 import { viewerPage } from "./viewer.js";
@@ -111,16 +112,17 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
   const convert = Effect.fn("Agentside.convertPage")(function* (file: string) {
     const path = pagePath(file);
     const html = yield* readText(join(options.dir, file));
-    const stripped = stripAgentOnly(html);
+    const document = parse(html);
+    const stripped = stripAgentOnly(html, document);
     if (stripped !== undefined) yield* writeText(join(outDir, file), stripped);
-    if (!options.includeNoindex && isNoindex(html)) return undefined;
+    if (!options.includeNoindex && isNoindex(document)) return undefined;
+    const meta = readMeta(document);
     const converted = yield* Effect.try({
-      try: () => htmlToMarkdown(html, options),
+      try: () => documentToMarkdown(document, options),
       catch: (cause) => new RenderFailed({ path, cause }),
     });
     const text = (value: string) => (options.normalize ? normalizeUnicode(value) : value);
     const markdown = text(converted);
-    const meta = readMeta(html);
     const header = options.frontmatter
       ? frontmatter({ title: text(meta.title), description: text(meta.description), url: `${base(options.siteUrl)}${path}` })
       : "";
