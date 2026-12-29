@@ -5,10 +5,10 @@ import type { HtmlToMarkdownOptions } from "./types.js";
 export type { HtmlToMarkdownOptions } from "./types.js";
 
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
-const DROP = new Set(["script", "style", "noscript", "template", "svg", "iframe", "canvas", "form", "button", "nav", "head", "select", "input", "textarea", "object", "embed", "audio", "video", "dialog", "math"]);
+const DROP = new Set(["script", "style", "noscript", "template", "svg", "iframe", "canvas", "nav", "head", "select", "input", "textarea", "object", "embed", "audio", "video", "dialog", "math"]);
 const BLOCK = new Set([
   "address", "article", "aside", "blockquote", "body", "dd", "details", "dialog", "div", "dl", "dt", "fieldset",
-  "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main",
+  "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main",
   "menu", "ol", "p", "pre", "section", "summary", "table", "ul", "tbody", "thead", "tfoot", "tr", "td", "th",
   "caption", "#root",
 ]);
@@ -16,6 +16,7 @@ const CARD_BLOCKS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "ul
 const CELL_ROLES = new Set(["cell", "gridcell", "rowheader", "columnheader"]);
 
 interface Context {
+  readonly origin: string | undefined;
   readonly siteUrl: string | undefined;
   readonly resolveUrl: ((url: string) => string) | undefined;
   readonly dataImages: boolean;
@@ -71,6 +72,7 @@ function isBlock(node: Node): node is Element {
   return node.tag !== "a" && hasBlockContent(node);
 }
 
+const PLAIN_PATH = /^\/[\w\-/.]*$/;
 const SAFE_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
 function resolve(value: string, context: Context) {
@@ -81,6 +83,7 @@ function resolve(value: string, context: Context) {
       return value;
     }
   }
+  if (context.origin !== undefined && PLAIN_PATH.test(value) && !value.includes("//") && !value.includes("/.")) return context.origin + value;
   return context.siteUrl && !value.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(value) ? new URL(value, context.siteUrl).href : value;
 }
 
@@ -95,7 +98,10 @@ function url(value: string | undefined, context: Context, image = false) {
   return absolute.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
+const COLLAPSIBLE = /[\t\r\n\f\u00a0]| {2}/;
+
 function collapse(value: string) {
+  if (!COLLAPSIBLE.test(value)) return value;
   return value.replace(/[ \t\r\n\f\u00a0]+/g, " ");
 }
 
@@ -145,10 +151,16 @@ function emphasize(marker: "**" | "_", text: string) {
   return wrap(marker === "_" && text.includes("_") ? "*" : marker, text);
 }
 
+function inlineAll(element: Element, context: Context) {
+  let out = "";
+  for (const child of element.children) out += inline(child, context);
+  return out;
+}
+
 function inline(node: Node, context: Context): string {
   if (node.type === "text") return collapse(node.text).replace(/`/g, "\\`");
   if (node.type === "raw") return node.markdown;
-  const children = () => node.children.map((child) => inline(child, context)).join("");
+  const children = () => inlineAll(node, context);
   switch (node.tag) {
     case "br":
       return "\n";
@@ -192,6 +204,7 @@ function escapeLineStart(line: string) {
 }
 
 function paragraph(value: string) {
+  if (!value.includes("\n")) return escapeLineStart(value.replace(/ {2,}/g, " ").trim());
   return value
     .split("\n")
     .map((line) => escapeLineStart(line.replace(/ {2,}/g, " ").trim()))
@@ -201,7 +214,7 @@ function paragraph(value: string) {
 }
 
 function inlineText(element: Element, context: Context) {
-  return paragraph(element.children.map((child) => inline(child, context)).join("")).replace(/\n+/g, " ");
+  return paragraph(inlineAll(element, context)).replace(/\n+/g, " ");
 }
 
 interface Row {
@@ -252,8 +265,8 @@ function ariaTable(element: Element, context: Context) {
   return table(rows);
 }
 
-const LINE_CLASS = /(?:^|\s)line(?:\s|$)/;
-const BLOCK_LINE_CLASS = /(?:^|\s)(?:line|block)(?:\s|$)/;
+const LINE_CLASS = /(?:^|\s)(?:[\w-]*-)?line(?:\s|$)/;
+const BLOCK_LINE_CLASS = /(?:^|\s)(?:(?:[\w-]*-)?line|block)(?:\s|$)/;
 
 function codeBlock(element: Element) {
   const code = find(element, (node) => node.tag === "code") ?? element;
@@ -333,6 +346,10 @@ function list(element: Element, context: Context): string[] {
     const content = child.tag === "li" ? blocks(child, context) : block(child, context);
     if (content.length === 0) continue;
     const marker = ordered ? `${number++}. ` : "- ";
+    if (content.length === 1 && !content[0]?.includes("\n")) {
+      items.push(marker + (content[0] ?? ""));
+      continue;
+    }
     const indent = " ".repeat(marker.length);
     items.push(
       content
@@ -437,23 +454,114 @@ function label(element: Element) {
   return collapse(element.attrs["aria-label"] ?? "").trim();
 }
 
-function prepare(element: Element, excluded: (element: Element) => boolean) {
-  element.children = element.children
-    .map((child): Node =>
-      child.type === "element" && child.tag === "svg" && label(child) && !isHidden(child, excluded)
-        ? { type: "text", text: ` ${label(child)} `, parent: element }
-        : child
-    )
-    .filter((child) => child.type !== "element" || !shouldDrop(child, excluded));
-  for (const child of element.children) {
-    if (child.type !== "element") continue;
-    const content = child.attrs["data-ai-content"];
-    if (content !== undefined) child.children = [{ type: "raw", markdown: content, parent: child }];
-    else {
-      prepare(child, excluded);
-      if (HEADINGS.has(child.tag) && !textContent(child).trim() && label(child)) child.children = [{ type: "text", text: label(child), parent: child }];
-    }
+const BUTTON_CONTEXT = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "summary", "dt"]);
+const ACTION_WORDS = 3;
+
+function isActionButton(element: Element) {
+  const { attrs } = element;
+  if (Object.hasOwn(attrs, AGENT_ONLY) || attrs["role"] === "tab") return false;
+  if (Object.hasOwn(attrs, "aria-expanded") && !Object.hasOwn(attrs, "aria-haspopup")) return false;
+  for (let parent = element.parent; parent; parent = parent.parent) {
+    if (BUTTON_CONTEXT.has(parent.tag)) return false;
   }
+  return spaced(element).split(" ").length <= ACTION_WORDS;
+}
+
+const VERBATIM = new Set(["pre", "code", "kbd", "samp"]);
+const SPACED_PARENT = /(?:^|\s)(?:tw-|d-)?(?:inline-)?(?:flex|grid)(?:\s|$)/;
+const SPACED_CHILD = /(?:^|\s)(?:(?:tw-|d-)?(?:block|(?:inline-)?(?:flex|grid)|absolute|m[lrxse]-[\w.[\]]+)|sr-only|visually-hidden|screen-reader-text)(?:\s|$)/;
+const COMPONENT_PART = /(?:^|[\s_-])(?:name|title|subtitle|description|author|authors|company|location|brand|serving|day|month|date|chip|badge|number|suffix)(?=[\s_-]|$)/i;
+const SEPARATOR = /^[\u2022\u00b7|/\u2013\u2014\u2192\u203a>-]$/;
+const RESPONSIVE = /(?:^|\s)(?:[\w-]+:)?hidden(?:\s|$)/;
+const ITEM_INDEX = /(?:^|;)\s*--[\w-]+:\s*\d+\s*(?:;|$)/;
+const SEPARATE_PAIR = new Set(["a", "label"]);
+const WORD = /[\p{L}\p{N}]/u;
+const CLOSING = /[\s.,;:!?)\]}%'"\u2019\u201d\u2026]/;
+const OPENING = /[\s([{'"\u2018\u201c]/;
+
+interface Edges {
+  readonly first: string;
+  readonly last: string;
+  readonly single: boolean;
+  readonly gap?: boolean;
+}
+
+const NO_EDGES: Edges = { first: "", last: "", single: false };
+const IMAGE_EDGES: Edges = { first: "a", last: "a", single: false };
+
+function textEdges(text: string): Edges {
+  return text ? { first: text[0] ?? "", last: text[text.length - 1] ?? "", single: text.length === 1 } : NO_EDGES;
+}
+
+function needsSpace(parent: Element, left: Node, right: Node, before: Edges, after: Edges, separated: boolean) {
+  if (left.type === "text" && right.type === "text" && !separated) return false;
+  if (CLOSING.test(after.first) || OPENING.test(before.last) || (before.single && after.single)) return false;
+  if (separated) return true;
+  const boxed = (node: Node) => node.type === "element" && (node.tag === "button" || hasClass(node, SPACED_CHILD));
+  if (hasClass(parent, SPACED_PARENT) || boxed(left) || boxed(right)) return true;
+  if (left.type !== "element" || right.type !== "element" || !WORD.test(before.last) || !WORD.test(after.first)) return false;
+  if (hasClass(left, RESPONSIVE) && hasClass(right, RESPONSIVE)) return true;
+  if (!before.single && !after.single && (ITEM_INDEX.test(left.attrs["style"] ?? "") || ITEM_INDEX.test(right.attrs["style"] ?? ""))) return true;
+  if (left.tag === right.tag && SEPARATE_PAIR.has(left.tag)) return true;
+  return hasClass(left, COMPONENT_PART) && hasClass(right, COMPONENT_PART);
+}
+
+function isVisibleSeparator(element: Element) {
+  if (element.attrs["aria-hidden"] !== "true" || Object.hasOwn(element.attrs, "hidden") || DROP.has(element.tag)) return false;
+  const text = textContent(element).trim();
+  return text ? SEPARATOR.test(text) : element.children.some((child) => child.type === "element");
+}
+
+function prepare(element: Element, excluded: (element: Element) => boolean, verbatim = false): Edges {
+  const exact = verbatim || VERBATIM.has(element.tag);
+  const children: Node[] = [];
+  let previous: Node | undefined;
+  let before = NO_EDGES;
+  let first = "";
+  let parts = 0;
+  let separated = false;
+  let gap = false;
+  for (const original of element.children) {
+    let child = original;
+    let edges: Edges;
+    if (child.type === "element") {
+      if (child.tag === "svg" && label(child) && !isHidden(child, excluded)) {
+        child = { type: "text", text: ` ${label(child)} `, parent: element };
+        edges = textEdges(child.text);
+      } else {
+        if (shouldDrop(child, excluded)) {
+          if (isVisibleSeparator(child)) separated = true;
+          continue;
+        }
+        const content = child.attrs["data-ai-content"];
+        if (content !== undefined) {
+          child.children = [{ type: "raw", markdown: content, parent: child }];
+          edges = textEdges(content);
+        } else {
+          edges = child.tag === "img" ? IMAGE_EDGES : prepare(child, excluded, exact);
+          if (child.tag === "button" && isActionButton(child)) continue;
+          if (HEADINGS.has(child.tag) && !textContent(child).trim() && label(child)) {
+            child.children = [{ type: "text", text: label(child), parent: child }];
+            edges = textEdges(label(child));
+          }
+        }
+      }
+    } else {
+      edges = textEdges(child.type === "text" ? child.text : child.markdown);
+    }
+    if (edges.first) {
+      if (!exact && previous && before.last !== " " && edges.first !== " " && needsSpace(element, previous, child, before, edges, separated || edges.gap === true)) children.push({ type: "text", text: " ", parent: element });
+      if (parts === 0) gap = separated || edges.gap === true;
+      previous = child;
+      before = edges;
+      separated = false;
+      first ||= edges.first;
+      parts++;
+    }
+    children.push(child);
+  }
+  element.children = children;
+  return parts === 0 ? NO_EDGES : { first, last: before.last, single: parts === 1 && before.single, gap };
 }
 
 const COMPOUND = /^([a-z][\w-]*)?((?:#[\w-]+|\.[\w-]+|\[[\w-]+(?:=(?:"[^"]*"|'[^']*'|[^\]]*))?\])*)$/i;
@@ -555,12 +663,15 @@ function titleText(document: Element, heading: Element | undefined) {
 }
 
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}): string {
-  const document = parse(html);
+  return documentToMarkdown(parse(html), options);
+}
+
+export function documentToMarkdown(document: Element, options: HtmlToMarkdownOptions = {}): string {
   const root = select(document, options.selector) ?? document;
   const excludes = (options.excludeSelectors ?? []).flatMap(selectorList);
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
   prepare(root, (element) => excludes.some((matches) => matches(element)));
-  const converted = blocks(root, { siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false }).join("\n\n");
+  const converted = blocks(root, { origin: options.siteUrl && /^https?:/i.test(options.siteUrl) ? new URL(options.siteUrl).origin : undefined, siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false }).join("\n\n");
   let markdown = replaceBeforeLink(replaceBeforeLink(converted, /(\))\[/g), /(\S)\[ +/g);
 
   if (!hasHeading && options.title !== false) {
@@ -570,24 +681,26 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
   return `${markdown.trim()}\n`;
 }
 
-export function readMeta(html: string) {
-  const document = parse(html);
+export function readMeta(html: string | Element) {
+  const document = typeof html === "string" ? parse(html) : html;
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && findTitleHeading(main)) ?? findTitleHeading(document);
   const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
   return { title: titleText(document, heading), description: description?.attrs["content"]?.trim() ?? "" };
 }
 
-export function isNoindex(html: string) {
-  const robots = findAll(parse(html), (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
+export function isNoindex(html: string | Element) {
+  const document = typeof html === "string" ? parse(html) : html;
+  const robots = findAll(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
   return robots.some((node) => {
     const directives = (node.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
     return directives.includes("noindex") || directives.includes("none");
   });
 }
 
-export function stripAgentOnly(html: string): string | undefined {
-  const marked = findAll(parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY));
+export function stripAgentOnly(html: string, document?: Element): string | undefined {
+  if (!/data-ai-only/i.test(html)) return undefined;
+  const marked = findAll(document ?? parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY));
   if (marked.length === 0) return undefined;
   let out = "";
   let position = 0;

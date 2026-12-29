@@ -57,7 +57,8 @@ export function toMarkdownPath(pathname: string): string {
 }
 
 export function toPagePath(pathname: string): string {
-  const stripped = pathname.replace(/\.md$/, "").replace(/\/+$/, "");
+  const page = pathname.endsWith(".md") ? pathname.slice(0, -3) : pathname;
+  const stripped = page.endsWith("/") ? page.replace(/\/+$/, "") : page;
   return stripped === "" || stripped === "/index" ? "/" : stripped;
 }
 

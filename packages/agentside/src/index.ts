@@ -146,13 +146,9 @@ export function agentside(config: AgentsideConfig) {
   // A twin on its own .md URL is a duplicate, so it keeps noindex. A twin served on the page URL is the page
   // itself for AI search crawlers such as OAI-SearchBot, and a crawler that honors the header could drop the
   // page from its index, so it only gets noindex when the config asks for it explicitly with `noindex: true`.
-  // The header is removed afterwards instead of copying the config, so getters on it keep working.
   const markdownFor = (path: string, onPageUrl: boolean) =>
-    (body: string, status: number, extra?: Record<string, string>, tokens?: number, variant: string | null = null) => {
-      const response = markdownResponse(body, config, status, extra, tokens, { path, variant });
-      if (onPageUrl && config.noindex !== true) response.headers.delete("X-Robots-Tag");
-      return response;
-    };
+    (body: string, status: number, extra?: Record<string, string>, tokens?: number, variant: string | null = null) =>
+      markdownResponse(body, config, status, extra, tokens, { path, variant, onPageUrl });
 
   const served = (
     request: Request,

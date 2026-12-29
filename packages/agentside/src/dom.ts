@@ -70,7 +70,39 @@ export function decodeEntities(value: string, attribute = false): string {
   });
 }
 
-const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+const RAW_CLOSE = new Map([...RAW_TEXT].map((tag) => [tag, new RegExp(`${tag}(?=[\\s/>]|$)`, "iy")]));
+
+const TAB = 9;
+const SPACE = 32;
+const DOUBLE_QUOTE = 34;
+const SINGLE_QUOTE = 39;
+const SLASH = 47;
+const EQUALS = 61;
+const GREATER = 62;
+
+function isSpace(code: number) {
+  return code === SPACE || (code >= TAB && code <= 13);
+}
+
+function isLetter(code: number) {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+function skipSpaces(html: string, from: number) {
+  let position = from;
+  while (isSpace(html.charCodeAt(position))) position++;
+  return position;
+}
+
+function rawTextEnd(html: string, tag: string, from: number) {
+  const closing = RAW_CLOSE.get(tag);
+  if (!closing) return -1;
+  for (let start = html.indexOf("</", from); start !== -1; start = html.indexOf("</", start + 2)) {
+    closing.lastIndex = start + 2;
+    if (closing.test(html)) return start;
+  }
+  return -1;
+}
 
 function element(tag: string, attrs: Record<string, string>, parent: Element | null, start: number): Element {
   return { type: "element", tag, attrs, children: [], parent, start, end: start };
@@ -94,6 +126,7 @@ export function parse(html: string): Element {
     if (last?.type === "text") last.text += decoded;
     else append({ type: "text", text: decoded, parent: null });
   };
+  let paragraphs = 0;
   const lastIndex = (tag: string) => {
     for (let index = stack.length - 1; index > 0; index--) if (stack[index]?.tag === tag) return index;
     return -1;
@@ -101,14 +134,17 @@ export function parse(html: string): Element {
   const closeTo = (index: number, at: number) => {
     for (let depth = Math.max(1, index); depth < stack.length; depth++) {
       const node = stack[depth];
-      if (node) node.end = at;
+      if (node) {
+        node.end = at;
+        if (node.tag === "p") paragraphs--;
+      }
     }
     const depth = Math.max(1, index);
     if (depth < stack.length) flattened.clear();
     stack.length = depth;
   };
   const open = (tag: string, at: number) => {
-    if (CLOSES_P.has(tag)) {
+    if (paragraphs > 0 && CLOSES_P.has(tag)) {
       const index = lastIndex("p");
       if (index > 0 && !stack.slice(index).some((node) => node.tag === "button" || node.tag === "table")) closeTo(index, at);
     }
@@ -152,7 +188,7 @@ export function parse(html: string): Element {
         break;
       }
       const tag = html.slice(start + 2, end).trim().toLowerCase();
-      const pending = flattened.get(tag) ?? 0;
+      const pending = flattened.size === 0 ? 0 : (flattened.get(tag) ?? 0);
       if (pending > 0) {
         flattened.set(tag, pending - 1);
         position = end + 1;
@@ -166,42 +202,60 @@ export function parse(html: string): Element {
       position = end + 1;
       continue;
     }
-    if (!next || !/[a-z]/i.test(next)) {
+    if (!next || !isLetter(next.charCodeAt(0))) {
       text("<");
       position = start + 1;
       continue;
     }
 
-    let end = start + 1;
-    let quote = "";
-    while (end < html.length) {
-      const char = html[end];
-      if (quote) {
-        if (char === quote) quote = "";
-      } else if (char === '"' || char === "'") quote = char;
-      else if (char === ">") break;
-      end++;
-    }
-    const body = html.slice(start + 1, end);
-    position = end + 1;
-    const nameEnd = body.search(/[\s/>]|$/);
-    const tag = body.slice(0, nameEnd).toLowerCase();
+    let cursor = start + 1;
+    for (let code = next.charCodeAt(0); cursor < html.length && code !== GREATER && code !== SLASH && !isSpace(code); ) code = html.charCodeAt(++cursor);
+    const tag = html.slice(start + 1, cursor).toLowerCase();
     const attrs: Record<string, string> = Object.create(null);
-    const rest = body.slice(nameEnd);
-    for (const match of rest.matchAll(ATTRIBUTE)) {
-      const name = match[1]?.toLowerCase();
-      if (name && !(name in attrs)) attrs[name] = decodeEntities(match[2] ?? match[3] ?? match[4] ?? "", true);
+    let selfClosing = false;
+    while (cursor < html.length) {
+      const code = html.charCodeAt(cursor);
+      if (code === GREATER) break;
+      if (code === SLASH || isSpace(code)) {
+        selfClosing = code === SLASH;
+        cursor++;
+        continue;
+      }
+      selfClosing = false;
+      const nameStart = cursor++;
+      while (cursor < html.length) {
+        const char = html.charCodeAt(cursor);
+        if (char === EQUALS || char === GREATER || char === SLASH || isSpace(char)) break;
+        cursor++;
+      }
+      const name = html.slice(nameStart, cursor).toLowerCase();
+      let value = "";
+      const equals = skipSpaces(html, cursor);
+      if (html.charCodeAt(equals) === EQUALS) {
+        cursor = skipSpaces(html, equals + 1);
+        const quote = html.charCodeAt(cursor);
+        if (quote === DOUBLE_QUOTE || quote === SINGLE_QUOTE) {
+          const close = html.indexOf(quote === DOUBLE_QUOTE ? '"' : "'", cursor + 1);
+          const end = close === -1 ? html.length : close;
+          value = html.slice(cursor + 1, end);
+          cursor = end + 1;
+        } else {
+          const valueStart = cursor;
+          while (cursor < html.length && html.charCodeAt(cursor) !== GREATER && !isSpace(html.charCodeAt(cursor))) cursor++;
+          value = html.slice(valueStart, cursor);
+        }
+      }
+      if (!(name in attrs)) attrs[name] = decodeEntities(value, true);
     }
+    position = Math.min(cursor + 1, html.length);
 
     open(tag, start);
     const node = element(tag, attrs, null, start);
     append(node);
     node.end = position;
-    if (VOID.has(tag) || body.endsWith("/")) continue;
+    if (VOID.has(tag) || selfClosing) continue;
     if (RAW_TEXT.has(tag)) {
-      const closing = new RegExp(`</${tag}(?=[\\s/>]|$)`, "gi");
-      closing.lastIndex = position;
-      const close = closing.exec(html)?.index ?? -1;
+      const close = rawTextEnd(html, tag, position);
       const content = html.slice(position, close === -1 ? html.length : close);
       if (content) node.children.push({ type: "text", text: tag === "title" || tag === "textarea" ? decodeEntities(content) : content, parent: node });
       const after = close === -1 ? -1 : html.indexOf(">", close);
@@ -209,8 +263,10 @@ export function parse(html: string): Element {
       node.end = position;
       continue;
     }
-    if (stack.length < MAX_DEPTH) stack.push(node);
-    else flattened.set(tag, (flattened.get(tag) ?? 0) + 1);
+    if (stack.length < MAX_DEPTH) {
+      stack.push(node);
+      if (tag === "p") paragraphs++;
+    } else flattened.set(tag, (flattened.get(tag) ?? 0) + 1);
   }
   closeTo(1, html.length);
   root.end = html.length;
@@ -240,13 +296,21 @@ export function* descendants(node: Element): Generator<Element> {
 }
 
 export function find(node: Element, predicate: (element: Element) => boolean): Element | undefined {
-  for (const element of descendants(node)) if (predicate(element)) return element;
+  for (const child of node.children) {
+    if (child.type !== "element") continue;
+    if (predicate(child)) return child;
+    const found = find(child, predicate);
+    if (found) return found;
+  }
   return undefined;
 }
 
-export function findAll(node: Element, predicate: (element: Element) => boolean): Element[] {
-  const out: Element[] = [];
-  for (const element of descendants(node)) if (predicate(element)) out.push(element);
+export function findAll(node: Element, predicate: (element: Element) => boolean, out: Element[] = []): Element[] {
+  for (const child of node.children) {
+    if (child.type !== "element") continue;
+    if (predicate(child)) out.push(child);
+    findAll(child, predicate, out);
+  }
   return out;
 }
 
