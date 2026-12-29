@@ -468,8 +468,11 @@ function isActionButton(element: Element) {
 }
 
 const VERBATIM = new Set(["pre", "code", "kbd", "samp"]);
-const SPACED_PARENT = /(?:^|\s)(?:inline-)?(?:flex|grid)(?:\s|$)/;
-const SPACED_CHILD = /(?:^|\s)(?:block|(?:inline-)?(?:flex|grid)|m[lrxse]-[\w.[\]]+)(?:\s|$)/;
+const SPACED_PARENT = /(?:^|\s)(?:tw-|d-)?(?:inline-)?(?:flex|grid)(?:\s|$)/;
+const SPACED_CHILD = /(?:^|\s)(?:(?:tw-|d-)?(?:block|(?:inline-)?(?:flex|grid)|absolute|m[lrxse]-[\w.[\]]+)|sr-only|visually-hidden|screen-reader-text)(?:\s|$)/;
+const COMPONENT_PART = /(?:^|[\s_-])(?:name|title|subtitle|description|author|authors|company|location|brand|serving|day|month|date|chip|badge|number|suffix)(?=[\s_-]|$)/i;
+const SEPARATOR = /^\s*[\u2022\u00b7|/\u2013\u2014\u2192\u203a>-]\s*$/;
+const SEPARATE_PAIR = new Set(["a", "label"]);
 const WORD = /[\p{L}\p{N}]/u;
 const CLOSING = /[\s.,;:!?)\]}%'"\u2019\u201d\u2026]/;
 const OPENING = /[\s([{'"\u2018\u201c]/;
@@ -487,13 +490,19 @@ function textEdges(text: string): Edges {
   return text ? { first: text[0] ?? "", last: text[text.length - 1] ?? "", single: text.length === 1 } : NO_EDGES;
 }
 
-function needsSpace(parent: Element, left: Node, right: Node, before: Edges, after: Edges) {
-  if (left.type === "text" && right.type === "text") return false;
+function needsSpace(parent: Element, left: Node, right: Node, before: Edges, after: Edges, separated: boolean) {
+  if (left.type === "text" && right.type === "text" && !separated) return false;
   if (CLOSING.test(after.first) || OPENING.test(before.last) || (before.single && after.single)) return false;
+  if (separated) return true;
   const boxed = (node: Node) => node.type === "element" && (node.tag === "button" || hasClass(node, SPACED_CHILD));
   if (hasClass(parent, SPACED_PARENT) || boxed(left) || boxed(right)) return true;
-  const linked = left.type === "element" && right.type === "element" && left.tag === "a" && right.tag === "a";
-  return linked && WORD.test(before.last) && WORD.test(after.first);
+  if (left.type !== "element" || right.type !== "element" || !WORD.test(before.last) || !WORD.test(after.first)) return false;
+  if (left.tag === right.tag && SEPARATE_PAIR.has(left.tag)) return true;
+  return hasClass(left, COMPONENT_PART) && hasClass(right, COMPONENT_PART);
+}
+
+function isVisibleSeparator(element: Element) {
+  return element.attrs["aria-hidden"] === "true" && !Object.hasOwn(element.attrs, "hidden") && !DROP.has(element.tag) && SEPARATOR.test(textContent(element));
 }
 
 function prepare(element: Element, excluded: (element: Element) => boolean, verbatim = false): Edges {
@@ -503,6 +512,7 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
   let before = NO_EDGES;
   let first = "";
   let parts = 0;
+  let separated = false;
   for (const original of element.children) {
     let child = original;
     let edges: Edges;
@@ -511,7 +521,10 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
         child = { type: "text", text: ` ${label(child)} `, parent: element };
         edges = textEdges(child.text);
       } else {
-        if (shouldDrop(child, excluded)) continue;
+        if (shouldDrop(child, excluded)) {
+          if (isVisibleSeparator(child)) separated = true;
+          continue;
+        }
         const content = child.attrs["data-ai-content"];
         if (content !== undefined) {
           child.children = [{ type: "raw", markdown: content, parent: child }];
@@ -529,9 +542,10 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
       edges = textEdges(child.type === "text" ? child.text : child.markdown);
     }
     if (edges.first) {
-      if (!exact && previous && before.last !== " " && edges.first !== " " && needsSpace(element, previous, child, before, edges)) children.push({ type: "text", text: " ", parent: element });
+      if (!exact && previous && before.last !== " " && edges.first !== " " && needsSpace(element, previous, child, before, edges, separated)) children.push({ type: "text", text: " ", parent: element });
       previous = child;
       before = edges;
+      separated = false;
       first ||= edges.first;
       parts++;
     }

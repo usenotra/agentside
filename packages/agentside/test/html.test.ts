@@ -80,6 +80,9 @@ test("words that only CSS keeps apart do not run together", () => {
   expect(htmlToMarkdown(`<table><tr><th>Plan</th></tr><tr><td><span class="mr-2">Pro</span><span>Custom</span></td></tr></table>`)).toBe("| Plan |\n| --- |\n| Pro Custom |\n");
   expect(htmlToMarkdown(`<p><a href="/a">Docs</a><a href="/b">Blog</a></p>`)).toBe("[Docs](/a) [Blog](/b)\n");
   expect(htmlToMarkdown(`<main>Account<form><label>Email</label><input type="email"></form>Required</main>`)).toBe("Account\n\nEmail\n\nRequired\n");
+  expect(htmlToMarkdown(`<p><span>Zero</span><span aria-hidden="true">•</span><span>Berlin</span></p>`)).toBe("Zero Berlin\n");
+  expect(htmlToMarkdown(`<div><span class="card__name">Ada Gold</span><span class="card__title">Director</span></div>`)).toBe("Ada Gold Director\n");
+  expect(htmlToMarkdown(`<p>Pricing<span class="sr-only">opens in a new tab</span></p>`)).toBe("Pricing opens in a new tab\n");
 });
 
 test("one word split across elements stays one word", () => {
