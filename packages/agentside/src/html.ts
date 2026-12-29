@@ -524,6 +524,17 @@ function replaceBeforeLink(markdown: string, pattern: RegExp) {
   });
 }
 
+function titleText(document: Element, heading: Element | undefined) {
+  if (heading) {
+    const content = heading.attrs["data-ai-content"];
+    if (content === undefined) prepare(heading, () => false);
+    const text = collapse(content ?? textContent(heading)).trim() || label(heading);
+    if (text) return text;
+  }
+  const title = find(document, (node) => node.tag === "title");
+  return title ? plain(title) : "";
+}
+
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}): string {
   const document = parse(html);
   const root = select(document, options.selector) ?? document;
@@ -534,8 +545,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
   let markdown = replaceBeforeLink(replaceBeforeLink(converted, /(\))\[/g), /(\S)\[ +/g);
 
   if (!hasHeading && options.title !== false) {
-    const title = find(document, (node) => node.tag === "h1") ?? find(document, (node) => node.tag === "title");
-    const text = title ? plain(title) : "";
+    const text = titleText(document, find(document, (node) => node.tag === "h1"));
     if (text) markdown = `# ${text}\n\n${markdown}`;
   }
   return `${markdown.trim()}\n`;
@@ -545,9 +555,8 @@ export function readMeta(html: string) {
   const document = parse(html);
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && find(main, (node) => node.tag === "h1")) ?? find(document, (node) => node.tag === "h1");
-  const title = heading ?? find(document, (node) => node.tag === "title");
   const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
-  return { title: title ? plain(title) : "", description: description?.attrs["content"]?.trim() ?? "" };
+  return { title: titleText(document, heading), description: description?.attrs["content"]?.trim() ?? "" };
 }
 
 export function isNoindex(html: string) {
