@@ -7,7 +7,7 @@ const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
 const DROP = new Set(["script", "style", "noscript", "template", "svg", "iframe", "canvas", "nav", "head", "select", "input", "textarea", "object", "embed", "audio", "video", "dialog", "math"]);
 const BLOCK = new Set([
   "address", "article", "aside", "blockquote", "body", "dd", "details", "dialog", "div", "dl", "dt", "fieldset",
-  "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main",
+  "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main",
   "menu", "ol", "p", "pre", "section", "summary", "table", "ul", "tbody", "thead", "tfoot", "tr", "td", "th",
   "caption", "#root",
 ]);
@@ -460,11 +460,12 @@ function isActionButton(element: Element) {
   const { attrs } = element;
   if (Object.hasOwn(attrs, AGENT_ONLY) || attrs["role"] === "tab") return false;
   if (Object.hasOwn(attrs, "aria-expanded") && !Object.hasOwn(attrs, "aria-haspopup")) return false;
-  if (element.parent && BUTTON_CONTEXT.has(element.parent.tag)) return false;
+  for (let parent = element.parent; parent; parent = parent.parent) {
+    if (BUTTON_CONTEXT.has(parent.tag)) return false;
+  }
   return spaced(element).split(" ").length <= ACTION_WORDS;
 }
 
-const ATTACHED = new Set(["em", "i", "b", "strong", "u", "mark", "sub", "sup", "s", "del", "ins", "small", "wbr", "abbr"]);
 const VERBATIM = new Set(["pre", "code", "kbd", "samp"]);
 const SPACED_PARENT = /(?:^|\s)(?:inline-)?(?:flex|grid)(?:\s|$)/;
 const SPACED_CHILD = /(?:^|\s)(?:block|(?:inline-)?(?:flex|grid)|m[lrxse]-[\w.[\]]+)(?:\s|$)/;
@@ -490,8 +491,8 @@ function needsSpace(parent: Element, left: Node, right: Node, before: Edges, aft
   if (CLOSING.test(after.first) || OPENING.test(before.last) || (before.single && after.single)) return false;
   const boxed = (node: Node) => node.type === "element" && (node.tag === "button" || hasClass(node, SPACED_CHILD));
   if (hasClass(parent, SPACED_PARENT) || boxed(left) || boxed(right)) return true;
-  if (left.type !== "element" || right.type !== "element" || ATTACHED.has(left.tag) || ATTACHED.has(right.tag)) return false;
-  return WORD.test(before.last) && WORD.test(after.first);
+  const linked = left.type === "element" && right.type === "element" && left.tag === "a" && right.tag === "a";
+  return linked && WORD.test(before.last) && WORD.test(after.first);
 }
 
 function prepare(element: Element, excluded: (element: Element) => boolean, verbatim = false): Edges {

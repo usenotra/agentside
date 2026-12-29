@@ -67,21 +67,25 @@ test("scripts, form controls, action buttons and decorative images are left out"
 
 test("buttons that carry content are kept", () => {
   expect(htmlToMarkdown(`<h3><button>Why?</button></h3><p>Because.</p>`)).toBe("### Why?\n\nBecause.\n");
+  expect(htmlToMarkdown(`<h3><span><button>Why?</button></span></h3><p>Because.</p>`)).toBe("### Why?\n\nBecause.\n");
   expect(htmlToMarkdown(`<button aria-expanded="false">Refunds</button><p>30 days.</p>`)).toBe("Refunds\n\n30 days.\n");
   expect(htmlToMarkdown(`<button><span>npx skills add notra/seo</span></button>`)).toBe("npx skills add notra/seo\n");
   expect(htmlToMarkdown(`<p>x</p><button aria-expanded="false" aria-haspopup="menu">More</button>`)).toBe("x\n");
 });
 
 test("words that only CSS keeps apart do not run together", () => {
-  expect(htmlToMarkdown(`<p><span>Silvia Valencia</span><span>VP Marketing</span></p>`)).toBe("Silvia Valencia VP Marketing\n");
-  expect(htmlToMarkdown(`<h3><span>1</span><span>Check your profile</span></h3>`)).toBe("### 1 Check your profile\n");
+  expect(htmlToMarkdown(`<p><span class="block">Silvia Valencia</span><span>VP Marketing</span></p>`)).toBe("Silvia Valencia VP Marketing\n");
+  expect(htmlToMarkdown(`<h3 class="flex"><span>1</span><span>Check your profile</span></h3>`)).toBe("### 1 Check your profile\n");
   expect(htmlToMarkdown(`<p class="flex gap-2">Growth<span>$100</span></p>`)).toBe("Growth $100\n");
-  expect(htmlToMarkdown(`<table><tr><th>Plan</th></tr><tr><td><span>Pro</span><span>Custom</span></td></tr></table>`)).toBe("| Plan |\n| --- |\n| Pro Custom |\n");
+  expect(htmlToMarkdown(`<table><tr><th>Plan</th></tr><tr><td><span class="mr-2">Pro</span><span>Custom</span></td></tr></table>`)).toBe("| Plan |\n| --- |\n| Pro Custom |\n");
+  expect(htmlToMarkdown(`<p><a href="/a">Docs</a><a href="/b">Blog</a></p>`)).toBe("[Docs](/a) [Blog](/b)\n");
+  expect(htmlToMarkdown(`<main>Account<form><label>Email</label><input type="email"></form>Required</main>`)).toBe("Account\n\nEmail\n\nRequired\n");
 });
 
 test("one word split across elements stays one word", () => {
   expect(htmlToMarkdown(`<p>un<b>believ</b>able H<sub>2</sub>O <i>foo</i><b>bar</b></p>`)).toBe("un**believ**able H2O _foo_**bar**\n");
   expect(htmlToMarkdown(`<p><span>N</span><span>o</span><span>t</span><span>r</span><span>a</span></p>`)).toBe("Notra\n");
+  expect(htmlToMarkdown(`<p>Use <span>Java</span><span>Script</span>.</p>`)).toBe("Use JavaScript.\n");
   expect(htmlToMarkdown(`<p class="flex"><a href="/a">Docs</a><span>, then</span></p>`)).toBe("[Docs](/a), then\n");
   expect(htmlToMarkdown(`<pre><code><span>const</span><span>x</span></code></pre>`)).toBe("```\nconstx\n```\n");
 });
