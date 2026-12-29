@@ -474,16 +474,17 @@ export function markdownResponse(
   status = 200,
   extra?: Record<string, string>,
   tokens = estimateTokens(body),
-  context: { readonly path?: string; readonly variant?: string | null } = {}
+  context: { readonly path?: string; readonly variant?: string | null; readonly onPageUrl?: boolean } = {}
 ) {
-  const headers = new Headers({
+  const headers: Record<string, string> = {
     "Content-Type": "text/markdown; charset=utf-8",
     "X-Content-Type-Options": "nosniff",
     "X-Markdown-Tokens": String(tokens),
     Vary: "Accept, User-Agent",
     "Cache-Control": cacheControlFor(config, { path: context.path ?? "", status, variant: context.variant ?? null }),
     ...extra,
-  });
-  if (config.noindex !== false) headers.set("X-Robots-Tag", "noindex");
+  };
+  const { noindex } = config;
+  if (context.onPageUrl ? noindex === true : noindex !== false) headers["X-Robots-Tag"] = "noindex";
   return new Response(body, { status, headers });
 }
