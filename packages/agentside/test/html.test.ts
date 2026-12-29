@@ -81,6 +81,10 @@ test("words that only CSS keeps apart do not run together", () => {
   expect(htmlToMarkdown(`<p><a href="/a">Docs</a><a href="/b">Blog</a></p>`)).toBe("[Docs](/a) [Blog](/b)\n");
   expect(htmlToMarkdown(`<main>Account<form><label>Email</label><input type="email"></form>Required</main>`)).toBe("Account\n\nEmail\n\nRequired\n");
   expect(htmlToMarkdown(`<p><span>Zero</span><span aria-hidden="true">•</span><span>Berlin</span></p>`)).toBe("Zero Berlin\n");
+  expect(htmlToMarkdown(`<div><span>bun test</span><span aria-hidden="true"><i style="width:8%"></i></span><span>0.08s</span></div>`)).toBe("bun test 0.08s\n");
+  expect(htmlToMarkdown(`<div><span>905 files</span><span><span aria-hidden="true"><i></i></span><span>0.86s</span></span></div>`)).toBe("905 files 0.86s\n");
+  expect(htmlToMarkdown(`<p><span class="max-md:hidden">Warm cache</span><span class="md:hidden">Warm</span></p>`)).toBe("Warm cache Warm\n");
+  expect(htmlToMarkdown(`<p><span>Replaces</span><span style="--n:0">node</span><span style="--n:1">tsx</span></p>`)).toBe("Replaces node tsx\n");
   expect(htmlToMarkdown(`<div><span class="card__name">Ada Gold</span><span class="card__title">Director</span></div>`)).toBe("Ada Gold Director\n");
   expect(htmlToMarkdown(`<p>Pricing<span class="sr-only">opens in a new tab</span></p>`)).toBe("Pricing opens in a new tab\n");
 });
@@ -89,6 +93,7 @@ test("one word split across elements stays one word", () => {
   expect(htmlToMarkdown(`<p>un<b>believ</b>able H<sub>2</sub>O <i>foo</i><b>bar</b></p>`)).toBe("un**believ**able H2O _foo_**bar**\n");
   expect(htmlToMarkdown(`<p><span>N</span><span>o</span><span>t</span><span>r</span><span>a</span></p>`)).toBe("Notra\n");
   expect(htmlToMarkdown(`<p>Use <span>Java</span><span>Script</span>.</p>`)).toBe("Use JavaScript.\n");
+  expect(htmlToMarkdown(`<p><span style="--i:0">N</span><span style="--i:1">o</span><span>tra</span></p>`)).toBe("Notra\n");
   expect(htmlToMarkdown(`<p class="flex"><a href="/a">Docs</a><span>, then</span></p>`)).toBe("[Docs](/a), then\n");
   expect(htmlToMarkdown(`<pre><code><span>const</span><span>x</span></code></pre>`)).toBe("```\nconstx\n```\n");
 });

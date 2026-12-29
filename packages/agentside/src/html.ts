@@ -471,7 +471,9 @@ const VERBATIM = new Set(["pre", "code", "kbd", "samp"]);
 const SPACED_PARENT = /(?:^|\s)(?:tw-|d-)?(?:inline-)?(?:flex|grid)(?:\s|$)/;
 const SPACED_CHILD = /(?:^|\s)(?:(?:tw-|d-)?(?:block|(?:inline-)?(?:flex|grid)|absolute|m[lrxse]-[\w.[\]]+)|sr-only|visually-hidden|screen-reader-text)(?:\s|$)/;
 const COMPONENT_PART = /(?:^|[\s_-])(?:name|title|subtitle|description|author|authors|company|location|brand|serving|day|month|date|chip|badge|number|suffix)(?=[\s_-]|$)/i;
-const SEPARATOR = /^\s*[\u2022\u00b7|/\u2013\u2014\u2192\u203a>-]\s*$/;
+const SEPARATOR = /^[\u2022\u00b7|/\u2013\u2014\u2192\u203a>-]$/;
+const RESPONSIVE = /(?:^|\s)(?:[\w-]+:)?hidden(?:\s|$)/;
+const ITEM_INDEX = /(?:^|;)\s*--[\w-]+:\s*\d+\s*(?:;|$)/;
 const SEPARATE_PAIR = new Set(["a", "label"]);
 const WORD = /[\p{L}\p{N}]/u;
 const CLOSING = /[\s.,;:!?)\]}%'"\u2019\u201d\u2026]/;
@@ -481,6 +483,7 @@ interface Edges {
   readonly first: string;
   readonly last: string;
   readonly single: boolean;
+  readonly gap?: boolean;
 }
 
 const NO_EDGES: Edges = { first: "", last: "", single: false };
@@ -497,12 +500,16 @@ function needsSpace(parent: Element, left: Node, right: Node, before: Edges, aft
   const boxed = (node: Node) => node.type === "element" && (node.tag === "button" || hasClass(node, SPACED_CHILD));
   if (hasClass(parent, SPACED_PARENT) || boxed(left) || boxed(right)) return true;
   if (left.type !== "element" || right.type !== "element" || !WORD.test(before.last) || !WORD.test(after.first)) return false;
+  if (hasClass(left, RESPONSIVE) && hasClass(right, RESPONSIVE)) return true;
+  if (!before.single && !after.single && (ITEM_INDEX.test(left.attrs["style"] ?? "") || ITEM_INDEX.test(right.attrs["style"] ?? ""))) return true;
   if (left.tag === right.tag && SEPARATE_PAIR.has(left.tag)) return true;
   return hasClass(left, COMPONENT_PART) && hasClass(right, COMPONENT_PART);
 }
 
 function isVisibleSeparator(element: Element) {
-  return element.attrs["aria-hidden"] === "true" && !Object.hasOwn(element.attrs, "hidden") && !DROP.has(element.tag) && SEPARATOR.test(textContent(element));
+  if (element.attrs["aria-hidden"] !== "true" || Object.hasOwn(element.attrs, "hidden") || DROP.has(element.tag)) return false;
+  const text = textContent(element).trim();
+  return text ? SEPARATOR.test(text) : element.children.some((child) => child.type === "element");
 }
 
 function prepare(element: Element, excluded: (element: Element) => boolean, verbatim = false): Edges {
@@ -513,6 +520,7 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
   let first = "";
   let parts = 0;
   let separated = false;
+  let gap = false;
   for (const original of element.children) {
     let child = original;
     let edges: Edges;
@@ -542,7 +550,8 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
       edges = textEdges(child.type === "text" ? child.text : child.markdown);
     }
     if (edges.first) {
-      if (!exact && previous && before.last !== " " && edges.first !== " " && needsSpace(element, previous, child, before, edges, separated)) children.push({ type: "text", text: " ", parent: element });
+      if (!exact && previous && before.last !== " " && edges.first !== " " && needsSpace(element, previous, child, before, edges, separated || edges.gap === true)) children.push({ type: "text", text: " ", parent: element });
+      if (parts === 0) gap = separated || edges.gap === true;
       previous = child;
       before = edges;
       separated = false;
@@ -552,7 +561,7 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
     children.push(child);
   }
   element.children = children;
-  return parts === 0 ? NO_EDGES : { first, last: before.last, single: parts === 1 && before.single };
+  return parts === 0 ? NO_EDGES : { first, last: before.last, single: parts === 1 && before.single, gap };
 }
 
 const COMPOUND = /^([a-z][\w-]*)?((?:#[\w-]+|\.[\w-]+|\[[\w-]+(?:=(?:"[^"]*"|'[^']*'|[^\]]*))?\])*)$/i;
