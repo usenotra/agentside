@@ -1,4 +1,5 @@
 import { descendants, type Element, find, findAll, hasClass, type Node, parse, remove, textContent } from "./dom.js";
+import { markdownTitle } from "./llms.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
 
 export type { HtmlToMarkdownOptions } from "./types.js";
@@ -524,13 +525,31 @@ function replaceBeforeLink(markdown: string, pattern: RegExp) {
   });
 }
 
-function titleText(document: Element, heading: Element | undefined) {
-  if (heading) {
-    const content = heading.attrs["data-ai-content"];
-    if (content === undefined) prepare(heading, () => false);
-    const text = collapse(content ?? textContent(heading)).trim() || label(heading);
-    if (text) return text;
+function isConcealed(element: Element, root: Element) {
+  for (let node: Element | null = element; node && node !== root; node = node.parent) {
+    if (Object.hasOwn(node.attrs, AGENT_ONLY) && !Object.hasOwn(node.attrs, "data-ai-ignore")) continue;
+    if (isHidden(node, () => false)) return true;
   }
+  return false;
+}
+
+function findTitleHeading(root: Element) {
+  return find(root, (node) => node.tag === "h1" && !isConcealed(node, root));
+}
+
+function headingText(heading: Element) {
+  const content = heading.attrs["data-ai-content"];
+  if (content !== undefined) {
+    const [line = ""] = content.trim().split(/\r\n?|\n/);
+    return collapse(markdownTitle(content) ?? line.replace(/^#{1,6}[ \t]+/, "")).trim();
+  }
+  prepare(heading, () => false);
+  return plain(heading) || label(heading);
+}
+
+function titleText(document: Element, heading: Element | undefined) {
+  const text = heading && headingText(heading);
+  if (text) return text;
   const title = find(document, (node) => node.tag === "title");
   return title ? plain(title) : "";
 }
@@ -545,7 +564,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
   let markdown = replaceBeforeLink(replaceBeforeLink(converted, /(\))\[/g), /(\S)\[ +/g);
 
   if (!hasHeading && options.title !== false) {
-    const text = titleText(document, find(document, (node) => node.tag === "h1"));
+    const text = titleText(document, findTitleHeading(document));
     if (text) markdown = `# ${text}\n\n${markdown}`;
   }
   return `${markdown.trim()}\n`;
@@ -554,7 +573,7 @@ export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}
 export function readMeta(html: string) {
   const document = parse(html);
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
-  const heading = (main && find(main, (node) => node.tag === "h1")) ?? find(document, (node) => node.tag === "h1");
+  const heading = (main && findTitleHeading(main)) ?? findTitleHeading(document);
   const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
   return { title: titleText(document, heading), description: description?.attrs["content"]?.trim() ?? "" };
 }
