@@ -61,6 +61,7 @@ Only the content element is converted, so the header navigation and footer outsi
 | `<figcaption>` | An italic paragraph. |
 | A link wrapping a heading and text (a card) | The heading at its own level with the link inside, such as `### [Heading](url)`, followed by the text. |
 | `<pre>` code blocks, including Shiki output with one `<span>` per line | A fenced code block with its line breaks and its language. |
+| A heading that links to itself, such as `<h2 id="setup"><a href="#setup">` | The heading without the link. |
 | `<nav>` inside the content, such as breadcrumbs or a table of contents | Left out. |
 | Images with an empty or missing `alt` | Left out, since they are decorative. |
 | `<script>`, `<style>`, `<svg>`, `<iframe>`, `<canvas>`, forms, buttons, `[hidden]` and `aria-hidden="true"` | Left out. |

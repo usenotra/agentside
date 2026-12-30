@@ -98,6 +98,31 @@ test("one word split across elements stays one word", () => {
   expect(htmlToMarkdown(`<pre><code><span>const</span><span>x</span></code></pre>`)).toBe("```\nconstx\n```\n");
 });
 
+test("CSS module line classes split code into lines", () => {
+  for (const name of ["vln0wW_line", "code-block-module__vln0wW__line", "code-block_line__x1Y2z"]) {
+    const html = `<pre class="vln0wW_code"><code><span class="${name}"><span>const</span><span> </span><span>a = 1;</span></span><span class="${name}">\u200b</span><span class="${name}">run(a);</span></code></pre>`;
+    expect(htmlToMarkdown(html)).toBe("```\nconst a = 1;\n\nrun(a);\n```\n");
+  }
+});
+
+test("line classes in one row of code don't match parts of a line", () => {
+  expect(htmlToMarkdown(`<pre><code><span class="line__number">1</span><span class="line__text">run()</span></code></pre>`)).toBe("```\n1run()\n```\n");
+});
+
+test("headings don't link to themselves", () => {
+  expect(htmlToMarkdown(`<h2 id="setup"><a href="#setup">Set <code>up</code></a></h2>`)).toBe("## Set `up`\n");
+  expect(htmlToMarkdown(`<h2 id="setup">Setup<a href="#setup">#</a></h2>`)).toBe("## Setup\n");
+  expect(htmlToMarkdown(`<h2 id="setup">Setup<a href="#setup" aria-label="Direct link to Setup">\u200b</a></h2>`)).toBe("## Setup\n");
+  expect(htmlToMarkdown(`<h2 id="größe"><a href="#gr%C3%B6%C3%9Fe">Größe</a></h2>`)).toBe("## Größe\n");
+  expect(htmlToMarkdown(`<h2><a id="setup" href="#setup">Setup</a></h2>`)).toBe("## Setup\n");
+});
+
+test("headings keep links to other places", () => {
+  expect(htmlToMarkdown(`<h2 id="setup"><a href="#other">Setup</a></h2>`)).toBe("## [Setup](#other)\n");
+  expect(htmlToMarkdown(`<h2 id="setup"><a href="/setup#setup">Setup</a></h2>`)).toBe("## [Setup](/setup#setup)\n");
+  expect(htmlToMarkdown(`<h2><a href="#setup">Setup</a></h2>`)).toBe("## [Setup](#setup)\n");
+});
+
 test("prefixed line classes split code into lines", () => {
   expect(htmlToMarkdown(`<pre><span class="tl-line">bun a</span><span class="tl-line">bun b</span></pre>`)).toBe("```\nbun a\nbun b\n```\n");
 });
