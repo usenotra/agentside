@@ -1,0 +1,4 @@
+{
+  "ignoreKeywords": "chore: release",
+  "disabledLabels": ["release"]
+}
