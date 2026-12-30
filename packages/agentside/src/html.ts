@@ -265,8 +265,10 @@ function ariaTable(element: Element, context: Context) {
   return table(rows);
 }
 
-const LINE_CLASS = /(?:^|\s)(?:[\w-]*-)?line(?:\s|$)/;
-const BLOCK_LINE_CLASS = /(?:^|\s)(?:(?:[\w-]*-)?line|block)(?:\s|$)/;
+// Also matches CSS modules: `x1Y2z_line` and `code-module__x1Y2z__line` (Turbopack, Lightning CSS), `code_line__x1Y2z` (webpack).
+const LINE_CLASS = /(?:^|\s)(?:(?:[\w-]*[-_])?line|[\w-]*_line__[\w+-]{5})(?:\s|$)/;
+const BLOCK_LINE_CLASS = /(?:^|\s)(?:(?:[\w-]*[-_])?line|[\w-]*_line__[\w+-]{5}|block)(?:\s|$)/;
+const EMPTY_LINE = /^[\u200b\u2060\ufeff]+$/gm;
 
 function codeBlock(element: Element) {
   const code = find(element, (node) => node.tag === "code") ?? element;
@@ -281,13 +283,14 @@ function codeBlock(element: Element) {
     children.length > 1 &&
     code.children.every((child) => child.type === "element" || !textContent(child).trim()) &&
     children.every((child) => child.tag === "div" || hasClass(child, BLOCK_LINE_CLASS));
-  const body = raw.includes("\n")
+  const text = raw.includes("\n")
     ? raw.replace(/^\n/, "").replace(/\n$/, "")
     : marked.length > 1
       ? marked.map(textContent).join("\n")
       : blockLines
         ? children.map(textContent).join("\n")
         : raw;
+  const body = text.replace(EMPTY_LINE, "");
   const longest = Math.max(2, ...(body.match(/^`{3,}/gm) ?? []).map((run) => run.length));
   const fence = "`".repeat(longest + 1);
   return `${fence}${language}\n${body}\n${fence}`;
@@ -362,12 +365,36 @@ function list(element: Element, context: Context): string[] {
   return items.length > 0 ? [items.join("\n")] : [];
 }
 
+const PERMALINK_TEXT = /^[\s#\u00b6\u00a7\u{1f517}\u200b\u2060\ufeff\ufe0f]*$/u;
+
+function isPermalink(link: Element, heading: Element) {
+  const id = heading.attrs["id"] || link.attrs["id"];
+  const href = link.attrs["href"]?.trim();
+  if (link.tag !== "a" || !id || !href?.startsWith("#")) return false;
+  try {
+    return href === `#${id}` || decodeURIComponent(href) === `#${id}`;
+  } catch {
+    return false;
+  }
+}
+
+function unwrapPermalinks(heading: Element) {
+  for (const link of findAll(heading, (node) => isPermalink(node, heading))) {
+    const { parent } = link;
+    if (!parent) continue;
+    const kept = PERMALINK_TEXT.test(textContent(link)) ? [] : link.children;
+    for (const child of kept) child.parent = parent;
+    parent.children.splice(parent.children.indexOf(link), 1, ...kept);
+  }
+}
+
 function block(element: Element, context: Context): string[] {
   const verbatim = element.attrs["data-ai-content"];
   if (verbatim !== undefined) return verbatim.trim() ? [verbatim.trim()] : [];
   if (isAriaTable(element)) return ariaTable(element, context);
   if (isCard(element)) return card(element, context);
   if (HEADINGS.has(element.tag)) {
+    unwrapPermalinks(element);
     const text = inlineText(element, context).replace(/^\\(?=#)/, "");
     return text ? [`${"#".repeat(Number(element.tag[1]))} ${text}`] : [];
   }
