@@ -95,7 +95,24 @@ Bun.serve({
 });
 ```
 
-`app` is whatever renders your HTML, for example another framework's fetch handler.
+`app` is whatever renders your HTML, for example another framework's fetch handler. To try this in an empty folder, add a stand-in for it:
+
+```ts app.ts
+const headers = { "Content-Type": "text/html" };
+
+export const app = async (request: Request) =>
+  new Response("<h1>Pricing</h1>", { headers });
+```
+
+Then create the pricing file and start the server.
+
+```bash
+mkdir -p content
+echo "# Pricing" > content/pricing.md
+bun server.ts
+```
+
+In a second terminal, run the `curl` commands from [Try it](/quickstart#try-it).
 
 ### Static output on Bun
 

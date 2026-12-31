@@ -25,7 +25,7 @@ import { agentside, remote } from "@usenotra/agentside";
 export const twins = agentside({
   routes: {
     "/": "# Acme\n\nAcme sends invoices your customers actually pay.",
-    "/pricing": () => renderPricingMarkdown(),
+    "/pricing": "# Pricing\n\nFree",
     "/blog/[slug]": ({ params }) => getPost(params.slug)?.markdown ?? null,
     "/docs/[...path]": remote(({ params }) => `https://cms.acme.dev/docs/${params.path}.md`),
   },
@@ -33,7 +33,7 @@ export const twins = agentside({
 });
 ```
 
-`agentside()` validates the routes and builds the cache synchronously, so create it once at module scope and reuse it for every request.
+`getPost` and `cms.acme.dev` stand for your own blog and CMS. `agentside()` validates the routes and builds the cache synchronously, so create it once at module scope and reuse it for every request.
 
 ## Mount the handler
 
@@ -47,6 +47,22 @@ The [framework guides](/frameworks) show where this line goes in each framework.
 
 ## Try it
 
+No app yet? Save this next to `agentside.ts`. It needs [Bun](https://bun.sh).
+
+```ts server.ts
+import { twins } from "./agentside";
+
+const headers = { "Content-Type": "text/html" };
+const page = async () => new Response("<h1>Pricing</h1>", { headers });
+
+Bun.serve({
+  port: 3000,
+  fetch: (request) => twins.handle(request, page),
+});
+```
+
+Start it with `bun server.ts`, then run these in a second terminal.
+
 ```bash
 curl -i http://localhost:3000/pricing.md
 curl -i -H "Accept: text/markdown" http://localhost:3000/pricing
@@ -55,6 +71,8 @@ curl -I http://localhost:3000/pricing
 ```
 
 The first three return `Content-Type: text/markdown` with an `X-Agentside-Variant` header. The last returns your HTML page with `Link: </pricing.md>; rel="alternate"; type="text/markdown"`.
+
+A `503` on `/pricing.md` means the route's source failed, for example on a missing file. Agents that request `/pricing` then get your HTML page with a `200`.
 
 ## Serve a twin directly
 
