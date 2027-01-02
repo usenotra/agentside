@@ -175,6 +175,7 @@ export interface Interface {
   readonly match: (path: string) => Match | null;
   readonly serve: (path: string, request: Request, agent: Agent | null) => Effect.Effect<Served, ServeError>;
   readonly peek: (path: string, search: string, agent: Agent | null) => Served | null;
+  readonly isMissing: (path: string, search: string) => boolean;
 }
 
 export class Agentside extends Context.Service<Agentside, Interface>()("@usenotra/agentside/Agentside") {}
@@ -388,15 +389,20 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const capacity = config.cache === false ? 0 : (config.cache?.capacity ?? 1000);
   const fresh = new Map<string, Fresh>();
-  const remember = (key: Key, { body, tokens, renderedAt }: Rendered) => {
-    if (!cache || ttl <= 0 || capacity <= 0) return;
-    const id = keyId(key.variant, key.path, key.query);
-    fresh.delete(id);
-    fresh.set(id, { body, tokens, expiresAt: renderedAt + ttl });
-    if (fresh.size > capacity) {
-      const oldest = fresh.keys().next();
-      if (!oldest.done) fresh.delete(oldest.value);
+  const missing = new Map<string, number>();
+  const store = <Value>(entries: Map<string, Value>, id: string, value: Value) => {
+    if (ttl <= 0 || capacity <= 0) return;
+    entries.delete(id);
+    entries.set(id, value);
+    if (entries.size > capacity) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
     }
+  };
+  const remember = (key: Key, { body, tokens, renderedAt }: Rendered) => {
+    const id = keyId(key.variant, key.path, key.query);
+    missing.delete(id);
+    store(fresh, id, { body, tokens, expiresAt: renderedAt + ttl });
   };
 
   const load = (key: Key) => {
@@ -405,7 +411,13 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       const cached = rendered.renderedAt < started;
       if (!cached) remember(key, rendered);
       return { body: rendered.body, tokens: rendered.tokens, cached, description: rendered.description };
-    });
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error._tag === "NotFound") store(missing, keyId(key.variant, key.path, key.query), performance.now() + ttl);
+        })
+      )
+    );
   };
 
   const match = (path: string): Match | null => {
@@ -458,7 +470,19 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return { body: entry.body, tokens: entry.tokens, variant: id, cached: true };
   };
 
-  return Agentside.of({ match, serve, peek });
+  const isMissing = (path: string, search: string) => {
+    if (missing.size === 0) return false;
+    const found = match(path);
+    if (!found) return false;
+    const key = keyId(CONTROL, path, queryFor(found.source, search));
+    const expiresAt = missing.get(key);
+    if (expiresAt === undefined) return false;
+    if (expiresAt > performance.now()) return true;
+    missing.delete(key);
+    return false;
+  };
+
+  return Agentside.of({ match, serve, peek, isMissing });
 });
 
 export const layer = (config: AgentsideConfig) => Layer.effect(Agentside, make(config));

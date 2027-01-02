@@ -178,6 +178,22 @@ describe("fromHtml()", () => {
     expect(await response.text()).toBe(soft);
   });
 
+  test("a page found to have no twin stops advertising one until it has one again", async () => {
+    let robots = "noindex";
+    const page = () => `<html><head><meta name="robots" content="${robots}"></head><body><main><h1>Page</h1></main></body></html>`;
+    const md = agentside({ routes: { "/ui/[slug]": fromHtml({ html: page }) }, llms: { title: "Acme" } });
+    const link = async (path: string) => (await md.handle(new Request(`https://example.com${path}`), async () => html(page()))).headers.get("link");
+    const describedby = '</llms.txt>; rel="describedby"; type="text/plain"';
+    const twin = (path: string) => `<${path}.md>; rel="alternate"; type="text/markdown", ${describedby}`;
+    expect((await md.serve(new Request("https://example.com/ui/a.md"))).status).toBe(404);
+    expect(await link("/ui/a")).toBe(describedby);
+    expect(await link("/ui/a?utm_source=x")).toBe(describedby);
+    expect(await link("/ui/b")).toBe(twin("/ui/b"));
+    robots = "all";
+    expect((await md.serve(new Request("https://example.com/ui/a.md"))).status).toBe(200);
+    expect(await link("/ui/a")).toBe(twin("/ui/a"));
+  });
+
   test("llms.txt describes pages with their meta description", async () => {
     const source = (title: string, meta: string) => `<html><head>${meta}</head><body><h1>${title}</h1></body></html>`;
     const md = agentside({

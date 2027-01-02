@@ -325,6 +325,9 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(response, { Vary: "Accept, User-Agent" });
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
+      if (service.isMissing(toPagePath(pathname), search)) {
+        return setHeaders(response, { ...(llms ? { Link: LLMS_LINK } : {}), Vary: "Accept, User-Agent" });
+      }
       const twin = toMarkdownPath(pathname).replace(/^\/{2,}/, "/");
       const link = `<${twin}${search ? linkSearch(url) : ""}>; rel="alternate"; type="text/markdown"`;
       return setHeaders(response, {

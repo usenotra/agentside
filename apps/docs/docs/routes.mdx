@@ -110,7 +110,7 @@ Pages are only fetched from `siteUrl` (the source's, or else the config's) and `
 
 ### Pages with noindex
 
-A page whose HTML has `<meta name="robots" content="noindex">` or `content="none"` has no twin: its `.md` URL answers 404, an agent on the page URL gets the HTML, and `llms.txt` leaves it out. [`prerenderHtml`](/static-sites) skips the same pages. This also catches soft 404s. Next.js, for example, can answer `notFound()` with status 200 and a `noindex` tag once it has started streaming. Pass `includeNoindex: true` for pages you keep out of search but still want agents to read.
+A page whose HTML has `<meta name="robots" content="noindex">` or `content="none"` has no twin: its `.md` URL answers 404, an agent on the page URL gets the HTML, and `llms.txt` leaves it out. [`prerenderHtml`](/static-sites) skips the same pages. This also catches soft 404s. Next.js, for example, can answer `notFound()` with status 200 and a `noindex` tag once it has started streaming. Once a request has shown that a page has no twin, `handle` stops advertising one in the `Link` header for as long as [the cache](/caching) keeps a render. Until then, the HTML page still links to the `.md` URL. Pass `includeNoindex: true` for pages you keep out of search but still want agents to read.
 
 ### Preview deployments
 
