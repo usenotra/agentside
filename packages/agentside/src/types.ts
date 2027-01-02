@@ -45,13 +45,23 @@ export interface RemoteSource {
   readonly origins?: readonly string[];
 }
 
+export interface HtmlConvertOptions extends HtmlToMarkdownOptions {
+  readonly includeNoindex?: boolean;
+}
+
+export interface ConvertedPage {
+  readonly markdown: string;
+  readonly description: string;
+}
+
 export interface HtmlSource extends HtmlToMarkdownOptions {
   readonly _tag: "html";
   readonly url?: string | ((context: RenderContext) => string);
   readonly html?: (context: RenderContext) => Awaitable<string | null | undefined>;
   readonly headers?: Readonly<Record<string, string>>;
   readonly origins?: readonly string[];
-  readonly convert: (html: string, options: HtmlToMarkdownOptions) => string;
+  readonly includeNoindex?: boolean;
+  readonly convert: (html: string, options: HtmlConvertOptions) => ConvertedPage | null;
 }
 
 export type Source = string | LocalSource | RemoteSource | HtmlSource;
@@ -126,8 +136,9 @@ export interface NotFoundContext {
   readonly request: Request;
 }
 
-export interface RuntimeLlmsOptions extends Omit<LlmsOptions, "siteUrl"> {
+export interface RuntimeLlmsOptions extends Omit<LlmsOptions, "siteUrl" | "links"> {
   readonly paths?: readonly string[] | ((request: Request) => Awaitable<readonly string[]>);
+  readonly links?: LlmsLinks | ((request: Request) => Awaitable<LlmsLinks | undefined>) | undefined;
 }
 
 export interface HtmlToMarkdownOptions {
@@ -156,13 +167,15 @@ export interface LlmsLink {
   readonly description?: string;
 }
 
+export type LlmsLinks = Readonly<Record<string, readonly LlmsLink[]>>;
+
 export interface LlmsOptions {
   readonly title: string;
   readonly description?: string | undefined;
   readonly siteUrl?: string | undefined;
   readonly sections?: Readonly<Record<string, string>> | undefined;
   readonly order?: readonly string[] | undefined;
-  readonly links?: Readonly<Record<string, readonly LlmsLink[]>> | undefined;
+  readonly links?: LlmsLinks | undefined;
   readonly full?: boolean | undefined;
 }
 

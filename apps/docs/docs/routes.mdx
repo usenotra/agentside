@@ -103,9 +103,40 @@ By default the page is fetched from `siteUrl` at the requested path, so `/docs/s
 | `url` | Another page to fetch, as a string or a function of the render context. Relative URLs resolve against `siteUrl`. |
 | `origins` | More origins `url` and redirects may point at, such as an internal hostname. |
 | `headers` | Extra request headers, such as a token that lets the request past bot protection. |
+| `includeNoindex` | Serve a twin for pages whose `<meta name="robots">` says `noindex` or `none`. By default they have none. |
 | `html` | A function of the render context that returns the HTML itself, for apps that can render a page in-process. Nothing is fetched and `siteUrl` is optional. |
 
 Pages are only fetched from `siteUrl` (the source's, or else the config's) and `origins`, and `agentside()` throws when a `fromHtml()` source that fetches has none of them. A request's URL comes from its `Host` header, which any client can set, so following it would let anyone point the fetch at another host. Redirects are followed by hand and each one is checked the same way. Without `siteUrl`, the request's origin is used, but only when it is listed in `origins`, which suits a site served on a few known domains.
+
+### Pages with noindex
+
+A page whose HTML has `<meta name="robots" content="noindex">` or `content="none"` has no twin: its `.md` URL answers 404, an agent on the page URL gets the HTML, and `llms.txt` leaves it out. [`prerenderHtml`](/static-sites) skips the same pages. This also catches soft 404s. Next.js, for example, can answer `notFound()` with status 200 and a `noindex` tag once it has started streaming. Pass `includeNoindex: true` for pages you keep out of search but still want agents to read.
+
+### Preview deployments
+
+With `siteUrl` set to production, a preview deployment fetches its pages from production too, so its twins show the production content. Point `siteUrl` at the preview itself there, using an address your platform provides rather than the request's `Host`. On Vercel:
+
+```ts
+const preview = process.env.VERCEL_ENV === "preview" ? `https://${process.env.VERCEL_URL}` : undefined;
+const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
+
+const twins = agentside({
+  siteUrl: preview ?? "https://acme.dev",
+  routes: {
+    "/docs/[...path]": fromHtml({
+      headers: preview && bypass ? { "x-vercel-protection-bypass": bypass } : {},
+    }),
+  },
+});
+```
+
+The header is needed when [Deployment Protection](https://vercel.com/docs/deployment-protection) covers previews, since the fetch would get the login page otherwise. To keep links and canonical URLs on production while the content comes from the preview, leave `siteUrl` alone and pass the preview as `url` and `origins`:
+
+```ts
+fromHtml(preview ? { url: ({ path }) => `${preview}${path}`, origins: [preview] } : {});
+```
+
+### Rendering in-process
 
 For an app that can render HTML without a network round trip, pass `html`:
 

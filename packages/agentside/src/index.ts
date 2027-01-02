@@ -217,7 +217,7 @@ export function agentside(config: AgentsideConfig) {
     const load = (path: string) => {
       const page = new Request(new URL(path, request.url), { headers: request.headers });
       return service.serve(path, page, null).pipe(
-        Effect.map(({ body }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description: "", markdown: body })),
+        Effect.map(({ body, description = "" }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description, markdown: body })),
         Effect.catch((error) =>
           Effect.sync(() => {
             if (error._tag !== "NotFound") config.onError?.(error, path);
@@ -239,9 +239,13 @@ export function agentside(config: AgentsideConfig) {
   };
 
   const serveLlms = async (request: Request, full: boolean, options: NonNullable<typeof llms>) => {
-    const pages = await llmsPages(request, options);
+    const { links } = options;
+    const [pages, listed] = await Promise.all([
+      llmsPages(request, options),
+      typeof links === "function" ? (full ? undefined : links(request)) : links,
+    ]);
     const siteUrl = origin(request);
-    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, full: options.full ?? true, siteUrl });
+    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, links: listed, full: options.full ?? true, siteUrl });
     return new Response(request.method === "HEAD" ? null : body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",

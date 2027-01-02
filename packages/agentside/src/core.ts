@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import { InvalidConfig, NotFound, RemoteFailed, RenderFailed, SourceTimeout, type ServeError } from "./errors.js";
 import { estimateTokens, normalizeUnicode } from "./text.js";
-import type { Agent, AgentsideConfig, CacheControlContext, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
+import type { Agent, AgentsideConfig, CacheControlContext, ConvertedPage, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
 
 export const CONTROL = "control";
 
@@ -56,6 +56,7 @@ export interface Served {
   readonly tokens: number;
   readonly variant: string;
   readonly cached: boolean;
+  readonly description?: string;
 }
 
 class Key implements Equal.Equal {
@@ -159,6 +160,7 @@ function matchesAgent(variant: Variant, agent: Agent | null) {
 
 interface Rendered {
   readonly body: string;
+  readonly description: string;
   readonly tokens: number;
   readonly renderedAt: number;
 }
@@ -331,6 +333,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       ...(source.title === undefined ? {} : { title: source.title }),
       ...(source.resolveUrl === undefined ? {} : { resolveUrl: source.resolveUrl }),
       ...(source.dataImages === undefined ? {} : { dataImages: source.dataImages }),
+      ...(source.includeNoindex === undefined ? {} : { includeNoindex: source.includeNoindex }),
       ...(siteUrl === undefined ? {} : { siteUrl }),
     };
     const { html } = page;
@@ -341,15 +344,15 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   });
 
   const loadSource = Effect.fnUntraced(
-    function* (source: Source, context: RenderContext) {
-      if (typeof source === "string") return source;
+    function* (source: Source, context: RenderContext): Effect.fn.Return<ConvertedPage | null, ServeError> {
+      if (typeof source === "string") return { markdown: source, description: "" };
       const body =
         typeof source === "function"
           ? yield* renderLocal(source, context)
           : source._tag === "html"
             ? yield* renderHtml(source, context)
             : yield* fetchRemote(source, context);
-      return body ?? null;
+      return typeof body === "string" ? { markdown: body, description: "" } : (body ?? null);
     },
     (effect, _source, context) =>
       Effect.timeoutOrElse(effect, {
@@ -361,8 +364,9 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   const render = Effect.fnUntraced(function* (key: Key) {
     const raw = yield* loadSource(key.source, key.context);
     if (raw === null) return yield* new NotFound({ path: key.path });
-    const body = config.normalize === false ? raw : normalizeUnicode(raw);
-    return { body, tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
+    const text = (value: string) => (config.normalize === false ? value : normalizeUnicode(value));
+    const body = text(raw.markdown);
+    return { body, description: text(raw.description), tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
   });
 
   const keptParams = queryFilter(config);
@@ -400,7 +404,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return Effect.map(cache ? Cache.get(cache, key) : render(key), (rendered) => {
       const cached = rendered.renderedAt < started;
       if (!cached) remember(key, rendered);
-      return { body: rendered.body, tokens: rendered.tokens, cached };
+      return { body: rendered.body, tokens: rendered.tokens, cached, description: rendered.description };
     });
   };
 

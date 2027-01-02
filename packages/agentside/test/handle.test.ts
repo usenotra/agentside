@@ -497,6 +497,20 @@ describe("llms.txt", () => {
     expect(body.indexOf("Post a")).toBeLessThan(body.indexOf("Post b"));
   });
 
+  test("links can be a function of the request, sync or async, and is not called for llms-full.txt", async () => {
+    const seen: string[] = [];
+    const links = (request: Request) => {
+      seen.push(new URL(request.url).pathname);
+      return { API: [{ title: "OpenAPI", url: "https://example.com/openapi.json" }] };
+    };
+    for (const source of [links, async (request: Request) => links(request)]) {
+      const { body } = await handle(config({ title: "Acme", paths: ["/"], links: source }), get("/llms.txt"));
+      expect(body).toEndWith("## API\n\n- [OpenAPI](https://example.com/openapi.json)\n");
+    }
+    await handle(config({ title: "Acme", paths: ["/"], links }), get("/llms-full.txt"));
+    expect(seen).toEqual(["/llms.txt", "/llms.txt"]);
+  });
+
   test("full: false leaves the llms-full.txt link out", async () => {
     const { body } = await handle(config({ title: "Acme", full: false }), get("/llms.txt"));
     expect(body).not.toContain("llms-full.txt");

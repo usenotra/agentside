@@ -66,7 +66,7 @@ Only the content element is converted, so the header navigation and footer outsi
 | Images with an empty or missing `alt` | Left out, since they are decorative. |
 | `<script>`, `<style>`, `<svg>`, `<iframe>`, `<canvas>`, forms, buttons, `[hidden]` and `aria-hidden="true"` | Left out. |
 | A heading whose visible text is all `aria-hidden`, with an `aria-label` | The heading with the `aria-label` as its text. |
-| An `<svg>` icon with an `aria-label`, such as a check mark in a comparison table | The label as text. |
+| An `<svg>` icon with an `aria-label`, such as a check mark in a comparison table | The label as text, unless it repeats the text next to it. |
 | Links and images whose URL uses a scheme other than `http`, `https`, `mailto` or `tel`, such as `javascript:` or `data:` | The link text or the image's `alt` text, without the URL. |
 | Inline PNG, JPEG, GIF, WebP and AVIF `data:` images | Kept as images. Pass `dataImages: false` to use their `alt` text instead. |
 
