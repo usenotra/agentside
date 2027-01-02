@@ -509,6 +509,13 @@ describe("llms.txt", () => {
     }
     await handle(config({ title: "Acme", paths: ["/"], links }), get("/llms-full.txt"));
     expect(seen).toEqual(["/llms.txt", "/llms.txt"]);
+    const errors: string[] = [];
+    const broken = () => {
+      throw new Error("CMS down");
+    };
+    const { body } = await handle(config({ title: "Acme", paths: ["/"], links: broken }, { onError: (_, path) => errors.push(path) }), get("/llms.txt"));
+    expect(body).toContain("[Acme](https://example.com/index.md)");
+    expect(errors).toEqual(["/llms.txt"]);
   });
 
   test("full: false leaves the llms-full.txt link out", async () => {
