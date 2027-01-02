@@ -154,3 +154,15 @@ test("aria-label names headings and icons whose visible text is hidden", () => {
   const html = `<main><h2 aria-label="Ship faster"><span aria-hidden="true">S</span><span aria-hidden="true">hip</span></h2><table><tr><th>Feature</th><th>Us</th></tr><tr><td>SSO</td><td><svg aria-label="Yes"><path d=""/></svg></td></tr><tr><td>Logs</td><td><svg aria-label="No" aria-hidden="true"></svg></td></tr></table></main>`;
   expect(htmlToMarkdown(html)).toBe("## Ship faster\n\n| Feature | Us |\n| --- | --- |\n| SSO | Yes |\n| Logs | |\n");
 });
+
+test("an icon's label is dropped when it repeats the text next to it, and kept when it is the only label", () => {
+  const icon = `<svg role="img" aria-label="Live Demo"></svg>`;
+  for (const link of [`${icon}Live Demo`, `<span>${icon}</span><span>Live demo</span>`, `Live Demo ${icon}`]) {
+    expect(htmlToMarkdown(`<main><p><a href="/d">${link}</a></p></main>`)).toMatch(/^\[Live [Dd]emo\]\(\/d\)\n$/);
+  }
+  for (const link of [icon, `${icon}<span hidden>Live Demo</span>`]) {
+    expect(htmlToMarkdown(`<main><p><a href="/d">${link}</a> Live Demo</p></main>`)).toBe("[Live Demo](/d) Live Demo\n");
+  }
+  expect(htmlToMarkdown(`<main><p>${icon} of the editor, Foo<svg aria-label="Foo"></svg>Bar</p></main>`)).toBe("Live Demo of the editor, Foo Foo Bar\n");
+  expect(htmlToMarkdown(`<main><p><b>Foo</b><svg aria-label="Foo"></svg>Bar</p></main>`)).toBe("**Foo** Bar\n");
+});

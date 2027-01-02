@@ -166,6 +166,49 @@ describe("fromHtml()", () => {
     expect(await response.text()).toBe("# hello\n\nx\n");
   });
 
+  test("a noindex page, such as a soft 404, has no twin unless includeNoindex is set", async () => {
+    const soft = `<html><head><meta name="robots" content="noindex"></head><body><main><h1>Not found</h1></main></body></html>`;
+    const md = agentside({
+      routes: { "/ui/[slug]": fromHtml({ html: () => soft }), "/internal": fromHtml({ html: () => soft, includeNoindex: true }) },
+    });
+    expect((await md.serve(new Request("https://example.com/ui/nope.md"))).status).toBe(404);
+    expect((await md.serve(new Request("https://example.com/internal.md"))).status).toBe(200);
+    const request = new Request("https://example.com/ui/nope", { headers: { "user-agent": SEARCHBOT } });
+    const response = await md.handle(request, async () => html(soft));
+    expect(await response.text()).toBe(soft);
+  });
+
+  test("a page found to have no twin stops advertising one until it has one again", async () => {
+    let robots = "noindex";
+    const page = () => `<html><head><meta name="robots" content="${robots}"></head><body><main><h1>Page</h1></main></body></html>`;
+    const md = agentside({ routes: { "/ui/[slug]": fromHtml({ html: page }) }, llms: { title: "Acme" } });
+    const link = async (path: string) => (await md.handle(new Request(`https://example.com${path}`), async () => html(page()))).headers.get("link");
+    const describedby = '</llms.txt>; rel="describedby"; type="text/plain"';
+    const twin = (path: string) => `<${path}.md>; rel="alternate"; type="text/markdown", ${describedby}`;
+    expect((await md.serve(new Request("https://example.com/ui/a.md"))).status).toBe(404);
+    expect(await link("/ui/a")).toBe(describedby);
+    expect(await link("/ui/a?utm_source=x")).toBe(describedby);
+    expect(await link("/ui/b")).toBe(twin("/ui/b"));
+    robots = "all";
+    expect((await md.serve(new Request("https://example.com/ui/a.md"))).status).toBe(200);
+    expect(await link("/ui/a")).toBe(twin("/ui/a"));
+  });
+
+  test("llms.txt describes pages with their meta description", async () => {
+    const source = (title: string, meta: string) => `<html><head>${meta}</head><body><h1>${title}</h1></body></html>`;
+    const md = agentside({
+      llms: { title: "Acme", full: false },
+      routes: {
+        "/pricing": fromHtml({ html: () => source("Pricing", `<meta name="description" content="Plans &amp; prices">`) }),
+        "/plain": fromHtml({ html: () => source("Plain", "") }),
+      },
+    });
+    const llms = async () => (await md.handle(new Request("https://example.com/llms.txt"), async () => html(""))).text();
+    const expected = "# Acme\n\n## Pages\n\n- [Pricing](https://example.com/pricing.md): Plans & prices\n- [Plain](https://example.com/plain.md)\n";
+    expect(await llms()).toBe(expected);
+    expect(await llms()).toBe(expected);
+  });
+
   test("an empty page is still a twin; only null or undefined means none", async () => {
     const md = agentside({ routes: { "/empty": fromHtml({ html: () => "" }), "/none": fromHtml({ html: () => null }) } });
     expect((await md.serve(new Request("https://example.com/empty.md"))).status).toBe(200);
@@ -174,6 +217,17 @@ describe("fromHtml()", () => {
 });
 
 describe("fromHtml() origins", () => {
+  test("a preview can fetch its own pages while links and the canonical stay on siteUrl", async () => {
+    const md = agentside({
+      siteUrl: "https://example.com",
+      routes: { "/docs/[...path]": fromHtml({ url: ({ path }) => `${origin}${path}`, origins: [origin], headers: { "x-bypass": "secret" } }) },
+    });
+    const response = await md.serve(new Request("https://preview.example.com/docs/guide.md"));
+    expect(await response.text()).toContain("[other page](https://example.com/docs/other)");
+    expect(response.headers.get("link")).toContain("<https://example.com/docs/guide>");
+    expect(seen[0]?.get("x-bypass")).toBe("secret");
+  });
+
   test("a fetching source needs a siteUrl or origins", () => {
     expect(() => agentside({ routes: { "/docs/[...path]": fromHtml() } })).toThrow(/siteUrl/);
     expect(() => agentside({ routes: { "/a": "# A" }, variants: { "/a": [{ id: "v", agents: ["OAI-SearchBot"], source: fromHtml() }] } })).toThrow(

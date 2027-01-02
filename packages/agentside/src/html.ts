@@ -1,7 +1,7 @@
 import { createElement, descendants, type Element, find, findAll, hasClass, isConnected, type Node, parse, remove, textContent } from "./dom.js";
 import { markdownTitle } from "./llms.js";
 import { resolveStreams, streamedTemplates } from "./streams.js";
-import type { HtmlToMarkdownOptions } from "./types.js";
+import type { ConvertedPage, HtmlConvertOptions, HtmlToMarkdownOptions } from "./types.js";
 
 export type { HtmlToMarkdownOptions } from "./types.js";
 
@@ -539,6 +539,34 @@ function isVisibleSeparator(element: Element) {
   return text ? SEPARATOR.test(text) : element.children.some((child) => child.type === "element");
 }
 
+function visibleText(node: Node, excluded: (element: Element) => boolean): string {
+  if (node.type !== "element") return textContent(node);
+  if (shouldDrop(node, excluded)) return "";
+  return node.attribute("data-ai-content") ?? node.children.map((child) => visibleText(child, excluded)).join("");
+}
+
+function adjacentText(node: Node, step: 1 | -1, excluded: (element: Element) => boolean) {
+  const siblings = node.parent?.children ?? [];
+  for (let index = siblings.indexOf(node) + step; index >= 0 && index < siblings.length; index += step) {
+    const sibling = siblings[index];
+    if (!sibling || (sibling.type === "element" && sibling.tag === "svg" && label(sibling))) return "";
+    const text = collapse(visibleText(sibling, excluded)).trim();
+    if (text) return text.toLowerCase();
+  }
+  return "";
+}
+
+function repeatsAdjacentText(icon: Element, excluded: (element: Element) => boolean) {
+  const text = label(icon).toLowerCase();
+  for (let node = icon; node.parent; node = node.parent) {
+    const before = adjacentText(node, -1, excluded);
+    const after = adjacentText(node, 1, excluded);
+    if (before || after) return before === text || after === text;
+    if (BLOCK.has(node.parent.tag) || node.parent.tag === "a") return false;
+  }
+  return false;
+}
+
 function prepare(element: Element, excluded: (element: Element) => boolean, verbatim = false): Edges {
   const exact = verbatim || VERBATIM.has(element.tag);
   const children: Node[] = [];
@@ -553,6 +581,10 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
     let edges: Edges;
     if (child.type === "element") {
       if (child.tag === "svg" && label(child) && !isHidden(child, excluded)) {
+        if (repeatsAdjacentText(child, excluded)) {
+          separated = true;
+          continue;
+        }
         child = { type: "text", text: ` ${label(child)} `, parent: element };
         edges = textEdges(child.text);
       } else {
@@ -715,12 +747,23 @@ export function documentToMarkdown(document: Element, options: HtmlToMarkdownOpt
   return `${markdown.trim()}\n`;
 }
 
+export function convertPage(html: string, options: HtmlConvertOptions): ConvertedPage | null {
+  const document = parsePage(html);
+  if (!options.includeNoindex && isNoindex(document)) return null;
+  const description = readDescription(document);
+  return { markdown: documentToMarkdown(document, options), description };
+}
+
+function readDescription(document: Element) {
+  const meta = find(document, (node) => node.tag === "meta" && node.attribute("name")?.trim().toLowerCase() === "description");
+  return meta?.attribute("content")?.trim() ?? "";
+}
+
 export function readMeta(html: string | Element) {
   const document = typeof html === "string" ? parsePage(html) : html;
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && findTitleHeading(main)) ?? findTitleHeading(document);
-  const description = find(document, (node) => node.tag === "meta" && node.attribute("name")?.trim().toLowerCase() === "description");
-  return { title: titleText(document, heading), description: description?.attribute("content")?.trim() ?? "" };
+  return { title: titleText(document, heading), description: readDescription(document) };
 }
 
 export function unresolvedFallbacks(html: string): string[] {
