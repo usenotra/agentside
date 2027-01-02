@@ -8,6 +8,7 @@ import { parse } from "./dom.js";
 import { FileFailed, PrerenderFailed, RenderFailed } from "./errors.js";
 import { documentToMarkdown, isNoindex, readMeta, stripAgentOnly } from "./html.js";
 import { base, llmsFullTxt, llmsTxt } from "./llms.js";
+import { resolveStreams } from "./streams.js";
 import { normalizeUnicode, staticRoutePaths, toMarkdownPath } from "./text.js";
 import { viewerPage } from "./viewer.js";
 import type { AgentsideConfig, PrerenderedPage, PrerenderHtmlOptions, PrerenderOptions, PrerenderResult } from "./types.js";
@@ -115,6 +116,7 @@ export const prerenderHtml = Effect.fn("Agentside.prerenderHtml")(function* (opt
     const document = parse(html);
     const stripped = stripAgentOnly(html, document);
     if (stripped !== undefined) yield* writeText(join(outDir, file), stripped);
+    resolveStreams(document);
     if (!options.includeNoindex && isNoindex(document)) return undefined;
     const meta = readMeta(document);
     const converted = yield* Effect.try({

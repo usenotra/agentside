@@ -22,6 +22,11 @@ export interface Raw {
 
 export type Node = Element | Text | Raw;
 
+export const streamMarkers = new WeakMap<Element, Map<Node, string>>();
+
+const STREAM_START = /^(?:\$[?!]$|\$s!?:|M_!\^)/;
+const STREAM_MARKER = /^(?:\/?[$&]|\$[?!~]|\/?\$s!?:.+|pl-.+|E:\d+|M_[#!].+)$/;
+const STREAM_TEMPLATE = /^(?:pl-|[HE]:\d)/;
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 const MAX_DEPTH = 512;
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "noscript", "template", "xmp", "iframe", "svg", "math"]);
@@ -146,13 +151,13 @@ export function parse(html: string): Element {
   const open = (tag: string, at: number) => {
     if (paragraphs > 0 && CLOSES_P.has(tag)) {
       const index = lastIndex("p");
-      if (index > 0 && !stack.slice(index).some((node) => node.tag === "button" || node.tag === "table")) closeTo(index, at);
+      if (index > 0 && !stack.slice(index).some((node) => node.tag === "button" || node.tag === "table" || node.tag === "template")) closeTo(index, at);
     }
     const implied = IMPLIED_END.get(tag);
     if (implied) {
       for (let index = stack.length - 1; index > 0; index--) {
         const node = stack[index];
-        if (!node || implied.scope.includes(node.tag)) break;
+        if (!node || node.tag === "template" || implied.scope.includes(node.tag)) break;
         if (implied.closes.includes(node.tag)) {
           closeTo(index, at);
           break;
@@ -161,6 +166,7 @@ export function parse(html: string): Element {
     }
   };
 
+  let markers: Map<Node, string> | undefined;
   let position = 0;
   while (position < html.length) {
     const start = html.indexOf("<", position);
@@ -174,6 +180,15 @@ export function parse(html: string): Element {
     if (html.startsWith("<!--", start)) {
       const end = html.indexOf("-->", start + 4);
       position = end === -1 ? html.length : end + 3;
+      const first = html[start + 4];
+      if (!markers && first !== "$" && first !== "M") continue;
+      const data = html.slice(start + 4, position - 3);
+      if (!markers && STREAM_START.test(data)) markers = new Map();
+      if (markers && STREAM_MARKER.test(data)) {
+        const marker: Raw = { type: "raw", markdown: "", parent: null };
+        append(marker);
+        markers.set(marker, data);
+      }
       continue;
     }
     if (next === "!" || next === "?") {
@@ -254,7 +269,8 @@ export function parse(html: string): Element {
     append(node);
     node.end = position;
     if (VOID.has(tag) || selfClosing) continue;
-    if (RAW_TEXT.has(tag)) {
+    if (tag === "template" && STREAM_TEMPLATE.test(attrs["id"] ?? "")) markers ??= new Map();
+    if (RAW_TEXT.has(tag) && !(markers && tag === "template")) {
       const close = rawTextEnd(html, tag, position);
       const content = html.slice(position, close === -1 ? html.length : close);
       if (content) node.children.push({ type: "text", text: tag === "title" || tag === "textarea" ? decodeEntities(content) : content, parent: node });
@@ -270,6 +286,7 @@ export function parse(html: string): Element {
   }
   closeTo(1, html.length);
   root.end = html.length;
+  if (markers) streamMarkers.set(root, markers);
   return root;
 }
 
@@ -319,6 +336,12 @@ export function remove(node: Node) {
   if (!parent) return;
   parent.children = parent.children.filter((child) => child !== node);
   node.parent = null;
+}
+
+export function isConnected(node: Node, root: Element) {
+  let current: Node | null = node;
+  while (current && current !== root) current = current.parent;
+  return current === root;
 }
 
 export function hasClass(element: Element, pattern: RegExp) {

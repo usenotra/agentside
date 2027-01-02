@@ -65,7 +65,14 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "effect": "4.1.2",
+    "hono": "5.0.6",
+    "preact": "11.3.0",
+    "preact-render-to-string": "6.8.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "7.0.2"
   },
   "publishConfig": {
