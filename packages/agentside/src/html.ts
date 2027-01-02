@@ -1,4 +1,4 @@
-import { descendants, type Element, find, findAll, hasClass, isConnected, type Node, parse, remove, textContent } from "./dom.js";
+import { createElement, descendants, type Element, find, findAll, hasClass, isConnected, type Node, parse, remove, textContent } from "./dom.js";
 import { markdownTitle } from "./llms.js";
 import { resolveStreams } from "./streams.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
@@ -26,19 +26,14 @@ interface Context {
 const DATA_IMAGE = /^data:image\/(?:png|jpe?g|gif|webp|avif);/i;
 
 function isAriaTable(element: Element) {
-  const role = element.attrs["role"];
+  const role = element.attribute("role");
   return role === "table" || role === "grid";
 }
 
-const cards = new WeakMap<Element, boolean>();
-
 function isCard(element: Element): boolean {
   if (element.tag !== "a") return false;
-  const cached = cards.get(element);
-  if (cached !== undefined) return cached;
-  const result = hasCardLayout(element);
-  cards.set(element, result);
-  return result;
+  element.isCard ??= hasCardLayout(element);
+  return element.isCard;
 }
 
 function hasCardLayout(element: Element) {
@@ -55,16 +50,11 @@ function hasCardLayout(element: Element) {
   return spans >= 2 && !flowing;
 }
 
-const containsBlock = new WeakMap<Element, boolean>();
-
 function hasBlockContent(element: Element): boolean {
-  const cached = containsBlock.get(element);
-  if (cached !== undefined) return cached;
-  const result = element.children.some(
+  element.hasBlocks ??= element.children.some(
     (child) => child.type === "element" && (BLOCK.has(child.tag) || (child.tag !== "a" && hasBlockContent(child)))
   );
-  containsBlock.set(element, result);
-  return result;
+  return element.hasBlocks;
 }
 
 function isBlock(node: Node): node is Element {
@@ -96,7 +86,7 @@ function url(value: string | undefined, context: Context, image = false) {
   if (image && context.dataImages && scheme === "data" && DATA_IMAGE.test(compact)) return compact;
   if (scheme !== undefined && !SAFE_SCHEMES.has(`${scheme}:`)) return "";
   const absolute = resolve(trimmed, context);
-  return absolute.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return !/[ ()]/.test(absolute) ? absolute : absolute.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29");
 }
 
 const COLLAPSIBLE = /[\t\r\n\f\u00a0]| {2}/;
@@ -159,7 +149,10 @@ function inlineAll(element: Element, context: Context) {
 }
 
 function inline(node: Node, context: Context): string {
-  if (node.type === "text") return collapse(node.text).replace(/`/g, "\\`");
+  if (node.type === "text") {
+    const text = collapse(node.text);
+    return text.includes("`") ? text.replace(/`/g, "\\`") : text;
+  }
   if (node.type === "raw") return node.markdown;
   const children = () => inlineAll(node, context);
   switch (node.tag) {
@@ -180,16 +173,16 @@ function inline(node: Node, context: Context): string {
     case "samp":
       return codeSpan(collapse(textContent(node)));
     case "img": {
-      const alt = collapse(node.attrs["alt"] ?? "").trim();
+      const alt = collapse(node.attribute("alt") ?? "").trim();
       if (!alt) return "";
-      const src = url(node.attrs["src"], context, true);
+      const src = url(node.attribute("src"), context, true);
       const escaped = alt.replace(/[[\]]/g, "\\$&");
       return src ? `![${escaped}](${src})` : escaped;
     }
     case "a": {
       const inner = children();
-      const text = inner.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run)).trim();
-      const href = url(node.attrs["href"], context);
+      const text = (inner.includes("\n") ? inner.replace(/\s+/g, (run) => (run.includes("\n") ? " " : run)) : inner).trim();
+      const href = url(node.attribute("href"), context);
       if (!href || !text) return inner;
       const leading = /^\s/.test(inner) ? " " : "";
       const trailing = /\s$/.test(inner) ? " " : "";
@@ -200,8 +193,10 @@ function inline(node: Node, context: Context): string {
   }
 }
 
+const LINE_MARKER = /^(?:[-+>]|#{1,6})\s/;
+
 function escapeLineStart(line: string) {
-  return line.replace(/^(\s*)([-+>]\s|#{1,6}\s)/, "$1\\$2");
+  return LINE_MARKER.test(line) ? `\\${line}` : line;
 }
 
 function paragraph(value: string) {
@@ -229,8 +224,11 @@ function table(rows: readonly Row[]) {
   const headerIndex = rows.findIndex((row) => row.header);
   const head = rows[Math.max(0, headerIndex)];
   const body = rows.filter((row) => row !== head);
-  const line = (cells: readonly string[]) =>
-    `|${Array.from({ length: width }, (_, index) => (cells[index] ? ` ${cells[index]} ` : " ")).join("|")}|`;
+  const line = (cells: readonly string[]) => {
+    let out = "|";
+    for (let index = 0; index < width; index++) out += cells[index] ? ` ${cells[index]} |` : " |";
+    return out;
+  };
   return [[line(head?.cells ?? []), line(Array.from({ length: width }, () => "---")), ...body.map((row) => line(row.cells))].join("\n")];
 }
 
@@ -256,10 +254,10 @@ function htmlTable(element: Element, context: Context) {
 }
 
 function ariaTable(element: Element, context: Context) {
-  const rows = findAll(element, (node) => node.attrs["role"] === "row").map((row): Row => {
-    const cells = findAll(row, (node) => CELL_ROLES.has(node.attrs["role"] ?? ""));
+  const rows = findAll(element, (node) => node.attribute("role") === "row").map((row): Row => {
+    const cells = findAll(row, (node) => CELL_ROLES.has(node.attribute("role") ?? ""));
     return {
-      header: cells.length > 0 && cells.every((node) => node.attrs["role"] === "columnheader"),
+      header: cells.length > 0 && cells.every((node) => node.attribute("role") === "columnheader"),
       cells: cells.map((node) => cell(node, context)),
     };
   });
@@ -274,17 +272,19 @@ const EMPTY_LINE = /^[\u200b\u2060\ufeff]+$/gm;
 function codeBlock(element: Element) {
   const code = find(element, (node) => node.tag === "code") ?? element;
   const language =
-    element.attrs["data-language"] ??
-    /(?:^|\s)(?:language|lang)-([\w+#-]+)/.exec(`${code.attrs["class"] ?? ""} ${element.attrs["class"] ?? ""}`)?.[1] ??
+    element.attribute("data-language") ??
+    /(?:^|\s)(?:language|lang)-([\w+#-]+)/.exec(`${code.attribute("class") ?? ""} ${element.attribute("class") ?? ""}`)?.[1] ??
     "";
   const raw = textContent(code);
-  const marked = findAll(element, (node) => hasClass(node, LINE_CLASS) || Object.hasOwn(node.attrs, "data-line"));
+  const multiline = raw.includes("\n");
+  const marked = multiline ? [] : findAll(element, (node) => hasClass(node, LINE_CLASS) || node.hasAttribute("data-line"));
   const children = code.children.filter((child): child is Element => child.type === "element");
   const blockLines =
+    !multiline &&
     children.length > 1 &&
     code.children.every((child) => child.type === "element" || !textContent(child).trim()) &&
     children.every((child) => child.tag === "div" || hasClass(child, BLOCK_LINE_CLASS));
-  const text = raw.includes("\n")
+  const text = multiline
     ? raw.replace(/^\n/, "").replace(/\n$/, "")
     : marked.length > 1
       ? marked.map(textContent).join("\n")
@@ -326,7 +326,7 @@ function pickTitle(element: Element, parts: readonly string[]) {
 }
 
 function card(element: Element, context: Context) {
-  const href = url(element.attrs["href"], context);
+  const href = url(element.attribute("href"), context);
   const heading = find(element, (node) => HEADINGS.has(node.tag));
   if (heading) {
     const title = plain(heading);
@@ -343,7 +343,7 @@ function card(element: Element, context: Context) {
 
 function list(element: Element, context: Context): string[] {
   const ordered = element.tag === "ol";
-  let number = Number.parseInt(element.attrs["start"] ?? "1", 10) || 1;
+  let number = Number.parseInt(element.attribute("start") ?? "1", 10) || 1;
   const items: string[] = [];
   for (const child of element.children) {
     if (child.type !== "element") continue;
@@ -369,8 +369,8 @@ function list(element: Element, context: Context): string[] {
 const PERMALINK_TEXT = /^[\s#\u00b6\u00a7\u{1f517}\u200b\u2060\ufeff\ufe0f]*$/u;
 
 function isPermalink(link: Element, heading: Element) {
-  const id = heading.attrs["id"] || link.attrs["id"];
-  const href = link.attrs["href"]?.trim();
+  const id = heading.attribute("id") || link.attribute("id");
+  const href = link.attribute("href")?.trim();
   if (link.tag !== "a" || !id || !href?.startsWith("#")) return false;
   try {
     return href === `#${id}` || decodeURIComponent(href) === `#${id}`;
@@ -390,7 +390,7 @@ function unwrapPermalinks(heading: Element) {
 }
 
 function block(element: Element, context: Context): string[] {
-  const verbatim = element.attrs["data-ai-content"];
+  const verbatim = element.attribute("data-ai-content");
   if (verbatim !== undefined) return verbatim.trim() ? [verbatim.trim()] : [];
   if (isAriaTable(element)) return ariaTable(element, context);
   if (isCard(element)) return card(element, context);
@@ -466,29 +466,28 @@ const AGENT_ONLY = "data-ai-only";
 const OPAQUE = new Set(["script", "style", "noscript", "template", "svg", "iframe", "math", "textarea", "head"]);
 
 function isHidden(element: Element, excluded: (element: Element) => boolean) {
-  if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
-  return Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true";
+  if (element.hasAttribute("data-ai-ignore") || excluded(element)) return true;
+  return element.hasAttribute("hidden") || element.attribute("aria-hidden") === "true";
 }
 
 function shouldDrop(element: Element, excluded: (element: Element) => boolean) {
-  if (Object.hasOwn(element.attrs, "data-ai-ignore") || excluded(element)) return true;
-  if (Object.hasOwn(element.attrs, AGENT_ONLY)) return OPAQUE.has(element.tag);
+  if (element.hasAttribute("data-ai-ignore") || excluded(element)) return true;
+  if (element.hasAttribute(AGENT_ONLY)) return OPAQUE.has(element.tag);
   if (DROP.has(element.tag)) return true;
-  if (Object.hasOwn(element.attrs, "hidden") || element.attrs["aria-hidden"] === "true") return true;
-  return element.tag === "img" && !(element.attrs["alt"] ?? "").trim();
+  if (element.hasAttribute("hidden") || element.attribute("aria-hidden") === "true") return true;
+  return element.tag === "img" && !(element.attribute("alt") ?? "").trim();
 }
 
 function label(element: Element) {
-  return collapse(element.attrs["aria-label"] ?? "").trim();
+  return collapse(element.attribute("aria-label") ?? "").trim();
 }
 
 const BUTTON_CONTEXT = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "summary", "dt"]);
 const ACTION_WORDS = 3;
 
 function isActionButton(element: Element) {
-  const { attrs } = element;
-  if (Object.hasOwn(attrs, AGENT_ONLY) || attrs["role"] === "tab") return false;
-  if (Object.hasOwn(attrs, "aria-expanded") && !Object.hasOwn(attrs, "aria-haspopup")) return false;
+  if (element.hasAttribute(AGENT_ONLY) || element.attribute("role") === "tab") return false;
+  if (element.hasAttribute("aria-expanded") && !element.hasAttribute("aria-haspopup")) return false;
   for (let parent = element.parent; parent; parent = parent.parent) {
     if (BUTTON_CONTEXT.has(parent.tag)) return false;
   }
@@ -529,13 +528,13 @@ function needsSpace(parent: Element, left: Node, right: Node, before: Edges, aft
   if (hasClass(parent, SPACED_PARENT) || boxed(left) || boxed(right)) return true;
   if (left.type !== "element" || right.type !== "element" || !WORD.test(before.last) || !WORD.test(after.first)) return false;
   if (hasClass(left, RESPONSIVE) && hasClass(right, RESPONSIVE)) return true;
-  if (!before.single && !after.single && (ITEM_INDEX.test(left.attrs["style"] ?? "") || ITEM_INDEX.test(right.attrs["style"] ?? ""))) return true;
+  if (!before.single && !after.single && (ITEM_INDEX.test(left.attribute("style") ?? "") || ITEM_INDEX.test(right.attribute("style") ?? ""))) return true;
   if (left.tag === right.tag && SEPARATE_PAIR.has(left.tag)) return true;
   return hasClass(left, COMPONENT_PART) && hasClass(right, COMPONENT_PART);
 }
 
 function isVisibleSeparator(element: Element) {
-  if (element.attrs["aria-hidden"] !== "true" || Object.hasOwn(element.attrs, "hidden") || DROP.has(element.tag)) return false;
+  if (element.attribute("aria-hidden") !== "true" || element.hasAttribute("hidden") || DROP.has(element.tag)) return false;
   const text = textContent(element).trim();
   return text ? SEPARATOR.test(text) : element.children.some((child) => child.type === "element");
 }
@@ -561,7 +560,7 @@ function prepare(element: Element, excluded: (element: Element) => boolean, verb
           if (isVisibleSeparator(child)) separated = true;
           continue;
         }
-        const content = child.attrs["data-ai-content"];
+        const content = child.attribute("data-ai-content");
         if (content !== undefined) {
           child.children = [{ type: "raw", markdown: content, parent: child }];
           edges = textEdges(content);
@@ -603,14 +602,14 @@ function matcher(selector: string): (element: Element) => boolean {
   const tag = compound[1]?.toLowerCase();
   const checks = [...(compound[2] ?? "").matchAll(PART)].map((part): ((element: Element) => boolean) => {
     const [, id, className, attribute, double, single, bare] = part;
-    if (id) return (element) => element.attrs["id"] === id;
+    if (id) return (element) => element.attribute("id") === id;
     if (className) {
       const pattern = new RegExp(`(?:^|\\s)${className}(?:\\s|$)`);
       return (element) => hasClass(element, pattern);
     }
     const expected = double ?? single ?? bare;
     const name = (attribute ?? "").toLowerCase();
-    return (element) => Object.hasOwn(element.attrs, name) && (expected === undefined || element.attrs[name] === expected);
+    return (element) => element.hasAttribute(name) && (expected === undefined || element.attribute(name) === expected);
   });
   return (element) => (!tag || element.tag === tag) && checks.every((check) => check(element));
 }
@@ -663,7 +662,7 @@ function replaceBeforeLink(markdown: string, pattern: RegExp) {
 
 function isConcealed(element: Element, root: Element) {
   for (let node: Element | null = element; node && node !== root; node = node.parent) {
-    if (Object.hasOwn(node.attrs, AGENT_ONLY) && !Object.hasOwn(node.attrs, "data-ai-ignore")) continue;
+    if (node.hasAttribute(AGENT_ONLY) && !node.hasAttribute("data-ai-ignore")) continue;
     if (isHidden(node, () => false)) return true;
   }
   return false;
@@ -674,7 +673,7 @@ function findTitleHeading(root: Element) {
 }
 
 function headingText(heading: Element) {
-  const content = heading.attrs["data-ai-content"];
+  const content = heading.attribute("data-ai-content");
   if (content !== undefined) {
     const [line = ""] = content.trim().split(/\r\n?|\n/);
     return collapse(markdownTitle(content) ?? line.replace(/^#{1,6}[ \t]+/, "")).trim();
@@ -706,7 +705,8 @@ export function documentToMarkdown(document: Element, options: HtmlToMarkdownOpt
   const hasHeading = Boolean(find(root, (node) => node.tag === "h1"));
   prepare(root, (element) => excludes.some((matches) => matches(element)));
   const converted = blocks(root, { origin: options.siteUrl && /^https?:/i.test(options.siteUrl) ? new URL(options.siteUrl).origin : undefined, siteUrl: options.siteUrl, resolveUrl: options.resolveUrl, dataImages: options.dataImages !== false }).join("\n\n");
-  let markdown = replaceBeforeLink(replaceBeforeLink(converted, /(\))\[/g), /(\S)\[ +/g);
+  const separated = converted.includes(")[") ? replaceBeforeLink(converted, /(\))\[/g) : converted;
+  let markdown = separated.includes("[ ") ? replaceBeforeLink(separated, /(\S)\[ +/g) : separated;
 
   if (!hasHeading && options.title !== false) {
     const text = titleText(document, findTitleHeading(document));
@@ -719,8 +719,8 @@ export function readMeta(html: string | Element) {
   const document = typeof html === "string" ? parsePage(html) : html;
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && findTitleHeading(main)) ?? findTitleHeading(document);
-  const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
-  return { title: titleText(document, heading), description: description?.attrs["content"]?.trim() ?? "" };
+  const description = find(document, (node) => node.tag === "meta" && node.attribute("name")?.trim().toLowerCase() === "description");
+  return { title: titleText(document, heading), description: description?.attribute("content")?.trim() ?? "" };
 }
 
 export function unresolvedFallbacks(html: string): string[] {
@@ -730,24 +730,23 @@ export function unresolvedFallbacks(html: string): string[] {
   return unresolved.flatMap((children) => {
     const parent = children[0]?.parent;
     if (!parent || !isConnected(parent, root) || isConcealed(parent, root)) return [];
-    const fallback: Element = { type: "element", tag: "#root", attrs: {}, children, parent: null, start: 0, end: 0 };
-    const markdown = documentToMarkdown(fallback, { title: false }).trim();
+    const markdown = documentToMarkdown(createElement("#root", children), { title: false }).trim();
     return WORD.test(markdown) ? [markdown] : [];
   });
 }
 
 export function isNoindex(html: string | Element) {
   const document = typeof html === "string" ? parsePage(html) : html;
-  const robots = findAll(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
+  const robots = findAll(document, (node) => node.tag === "meta" && node.attribute("name")?.trim().toLowerCase() === "robots");
   return robots.some((node) => {
-    const directives = (node.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
+    const directives = (node.attribute("content") ?? "").toLowerCase().split(/[\s,]+/);
     return directives.includes("noindex") || directives.includes("none");
   });
 }
 
 export function stripAgentOnly(html: string, document?: Element): string | undefined {
   if (!/data-ai-only/i.test(html)) return undefined;
-  const marked = findAll(document ?? parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY) && !closest(node, "template"));
+  const marked = findAll(document ?? parse(html), (node) => node.hasAttribute(AGENT_ONLY) && !closest(node, "template"));
   if (marked.length === 0) return undefined;
   let out = "";
   let position = 0;
