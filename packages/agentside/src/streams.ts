@@ -16,14 +16,18 @@ const CLOSES = new Set([REACT_END, "/&"]);
 
 function reactDeliveries(script: Element): Delivery[] {
   const code = script.children[0];
-  if (code?.type !== "text") return [];
+  if (code?.type !== "text" || !code.text.includes("$R")) return [];
   return [...code.text.matchAll(REACT_INSTRUCTION)].map(([, kind, first = "", second = ""]) =>
     kind === "S" ? { content: first, target: second } : { content: second, target: first, end: REACT_END }
   );
 }
 
 function templateDeliveries(content: Element): Delivery[] {
-  const { id, "data-sid": segment, "data-bid": boundary, "data-pid": placeholder, "data-hono-target": hono } = content.attrs;
+  const id = content.attribute("id");
+  const segment = content.attribute("data-sid");
+  const boundary = content.attribute("data-bid");
+  const placeholder = content.attribute("data-pid");
+  const hono = content.attribute("data-hono-target");
   if (segment && boundary) return [{ content: segment, target: boundary, end: REACT_END }];
   if (segment && placeholder) return [{ content: segment, target: placeholder }];
   if (hono?.startsWith("H:")) return [{ content, target: hono, end: REACT_END }];
@@ -32,14 +36,14 @@ function templateDeliveries(content: Element): Delivery[] {
 }
 
 function markoDeliveries(content: Element, targets: ReadonlyMap<string, Node[]>): Delivery[] {
-  const id = content.attrs["m_"];
+  const id = content.attribute("m_");
   if (!id) return [];
   const target = `M_!^${id}`;
   return [targets.has(target) ? { content, target, end: `M_!${id}`, keepTarget: true } : { content, target: `M_#${id}` }];
 }
 
 function preactDeliveries(content: Element): Delivery[] {
-  const id = content.attrs["data-target"];
+  const id = content.attribute("data-target");
   return id ? [{ content, target: `$s:${id}`, end: `/$s:${id}`, keepTarget: true }] : [];
 }
 
@@ -111,7 +115,8 @@ export function resolveStreams(document: Element): Node[][] {
   const deliveries: Delivery[] = [];
   const templates: Element[] = [];
   for (const node of descendants(document)) {
-    if (node.attrs["id"]) register(node.attrs["id"], node);
+    const id = node.attribute("id");
+    if (id) register(id, node);
     if (node.tag === "template") templates.push(node);
     deliveries.push(...deliveriesIn(node, targets));
   }
