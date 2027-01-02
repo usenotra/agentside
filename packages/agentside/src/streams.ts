@@ -1,4 +1,4 @@
-import { descendants, type Element, isConnected, type Node, streamMarkers } from "./dom.js";
+import { descendants, type Element, findAll, isConnected, type Node, streamMarkers } from "./dom.js";
 
 type Markers = ReadonlyMap<Node, string>;
 
@@ -7,18 +7,51 @@ interface Delivery {
   readonly target: string;
   readonly end?: string;
   readonly keepTarget?: boolean;
+  readonly release?: string;
 }
 
 const REACT_INSTRUCTION = /\$R([CRS])\("([^"]*)","([^"]*)"/g;
+const SOLID_RELEASE = /\$df(?:\("([^"]*)"|s\("([^"]*)",\d+,0\)|j\(\[([^\]]*)\]\))/g;
 const REACT_END = "/$";
 const OPENS = new Set(["$", "$?", "$!", "$~", "&"]);
 const CLOSES = new Set([REACT_END, "/&"]);
 
-function reactDeliveries(script: Element): Delivery[] {
+function executedCode(script: Element) {
   const code = script.children[0];
-  if (code?.type !== "text" || !code.text.includes("$R")) return [];
-  return [...code.text.matchAll(REACT_INSTRUCTION)].map(([, kind, first = "", second = ""]) =>
+  return script.unclosed || code?.type !== "text" ? "" : code.text;
+}
+
+function reactDeliveries(code: string): Delivery[] {
+  if (!code.includes("$R")) return [];
+  return [...code.matchAll(REACT_INSTRUCTION)].map(([, kind, first = "", second = ""]) =>
     kind === "S" ? { content: first, target: second } : { content: second, target: first, end: REACT_END }
+  );
+}
+
+function solidReleases(code: string): string[] {
+  if (!code.includes("$df")) return [];
+  return [...code.matchAll(SOLID_RELEASE)].flatMap(([, single, styled, group]) => group?.match(/[^",\s]+/g) ?? single ?? styled ?? []);
+}
+
+function isFollowedByScript(template: Element) {
+  const siblings = template.parent?.children ?? [];
+  const next = siblings[siblings.indexOf(template) + 1];
+  return next?.type === "element" && next.tag === "script" && !next.unclosed;
+}
+
+function templateTarget(template: Element) {
+  const id = template.attribute("id");
+  return template.attribute("data-hono-target") ?? (id && `pl-${id}`);
+}
+
+export function streamedTemplates(document: Element): ReadonlySet<Node> {
+  const templates = findAll(document, (node) => node.tag === "template");
+  const ids = new Set(templates.map((template) => template.attribute("id")));
+  return new Set(
+    templates.filter((template) => {
+      const target = templateTarget(template);
+      return target !== undefined && ids.has(target);
+    })
   );
 }
 
@@ -30,9 +63,10 @@ function templateDeliveries(content: Element): Delivery[] {
   const hono = content.attribute("data-hono-target");
   if (segment && boundary) return [{ content: segment, target: boundary, end: REACT_END }];
   if (segment && placeholder) return [{ content: segment, target: placeholder }];
+  if (hono && !isFollowedByScript(content)) return [];
   if (hono?.startsWith("H:")) return [{ content, target: hono, end: REACT_END }];
   if (hono) return [{ content, target: hono, end: hono, keepTarget: true }];
-  return id ? [{ content, target: `pl-${id}`, end: `pl-${id}` }] : [];
+  return id ? [{ content, target: `pl-${id}`, end: `pl-${id}`, release: id }] : [];
 }
 
 function markoDeliveries(content: Element, targets: ReadonlyMap<string, Node[]>): Delivery[] {
@@ -50,7 +84,7 @@ function preactDeliveries(content: Element): Delivery[] {
 function deliveriesIn(node: Element, targets: ReadonlyMap<string, Node[]>): Delivery[] {
   switch (node.tag) {
     case "script":
-      return reactDeliveries(node);
+      return reactDeliveries(executedCode(node));
     case "template":
       return templateDeliveries(node);
     case "preact-island":
@@ -114,10 +148,12 @@ export function resolveStreams(document: Element): Node[][] {
   for (const [marker, data] of markers) if (/^[$M]/.test(data)) register(data, marker);
   const deliveries: Delivery[] = [];
   const templates: Element[] = [];
+  const released = new Set<string>();
   for (const node of descendants(document)) {
     const id = node.attribute("id");
     if (id) register(id, node);
     if (node.tag === "template") templates.push(node);
+    if (node.tag === "script") for (const key of solidReleases(executedCode(node))) released.add(key);
     deliveries.push(...deliveriesIn(node, targets));
   }
   const lookup = (key: string) => targets.get(key)?.find((node) => isConnected(node, document));
@@ -127,8 +163,9 @@ export function resolveStreams(document: Element): Node[][] {
 
   const parents = new Set<Element>();
   const ordered = [...deliveries.filter(({ end }) => end === undefined), ...deliveries.filter(({ end }) => end !== undefined)];
-  for (const { content, target: key, end, keepTarget } of ordered) {
-    if (!targets.has(key) || (typeof content !== "string" && (content.end === document.end || awaitsChunk(content)))) continue;
+  for (const { content, target: key, end, keepTarget, release } of ordered) {
+    if (!targets.has(key) || (release !== undefined && !released.has(release))) continue;
+    if (typeof content !== "string" && (content.unclosed || awaitsChunk(content))) continue;
     const segment = typeof content === "string" ? lookup(content) : content;
     if (segment?.type !== "element") continue;
     segment.parent = null;

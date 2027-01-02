@@ -1,6 +1,6 @@
 import { createElement, descendants, type Element, find, findAll, hasClass, isConnected, type Node, parse, remove, textContent } from "./dom.js";
 import { markdownTitle } from "./llms.js";
-import { resolveStreams } from "./streams.js";
+import { resolveStreams, streamedTemplates } from "./streams.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
 
 export type { HtmlToMarkdownOptions } from "./types.js";
@@ -744,9 +744,16 @@ export function isNoindex(html: string | Element) {
   });
 }
 
+function isInert(node: Element, streamed: ReadonlySet<Node>) {
+  for (let parent = closest(node, "template"); parent; parent = closest(parent, "template")) if (!streamed.has(parent)) return true;
+  return false;
+}
+
 export function stripAgentOnly(html: string, document?: Element): string | undefined {
   if (!/data-ai-only/i.test(html)) return undefined;
-  const marked = findAll(document ?? parse(html), (node) => node.hasAttribute(AGENT_ONLY) && !closest(node, "template"));
+  const root = document ?? parse(html);
+  const streamed = streamedTemplates(root);
+  const marked = findAll(root, (node) => node.hasAttribute(AGENT_ONLY) && !isInert(node, streamed));
   if (marked.length === 0) return undefined;
   let out = "";
   let position = 0;
