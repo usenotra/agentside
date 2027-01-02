@@ -40,4 +40,18 @@ describe("large documents", () => {
   test("nesting below the limit keeps its structure", () => {
     expect(htmlToMarkdown(`<main>${"<div>".repeat(300)}<h2>Title</h2><p>text</p>${"</div>".repeat(300)}</main>`)).toBe("## Title\n\ntext\n");
   });
+
+  test("many streamed boundaries, side by side and nested, convert quickly", () => {
+    const count = 2000;
+    const boundary = (id: number) => `<!--$?--><template id="B:${id}"></template>wait<!--/$-->`;
+    const segment = (id: number, content: string) => `<div hidden id="S:${id}">${content}</div><script>$RC("B:${id}","S:${id}")</script>`;
+    const ids = Array.from({ length: count }, (_, id) => id);
+    const flat = `<main>${ids.map(boundary).join("")}</main>${ids.map((id) => segment(id, `<p>t${id}</p>`)).join("")}`;
+    const nested = `<main>${boundary(0)}</main>${ids.map((id) => segment(id, `<p>t${id}</p>${id + 1 < count ? boundary(id + 1) : ""}`)).join("")}`;
+    const expected = `${ids.map((id) => `t${id}`).join("\n\n")}\n`;
+    const started = performance.now();
+    expect(htmlToMarkdown(flat)).toBe(expected);
+    expect(htmlToMarkdown(nested)).toBe(expected);
+    expect(performance.now() - started).toBeLessThan(LIMIT_MS);
+  });
 });

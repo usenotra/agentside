@@ -134,6 +134,7 @@ You can mark up the HTML to control what agents read:
 | A link wrapping a heading and text (a card) | `### [Heading](url)` at the heading's own level, then the text |
 | `<pre>` code blocks, including Shiki output | A fenced block with its line breaks and language |
 | A heading that links to itself | The heading without the link |
+| A Suspense boundary streamed later in the page | The real content, where the fallback was |
 | `<nav>` anywhere, `<footer>` outside `<main>`, decorative images without `alt`, scripts, styles, form fields and short action buttons such as Copy | Left out |
 
 These options control which content is converted:

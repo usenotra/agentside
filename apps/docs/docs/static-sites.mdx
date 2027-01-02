@@ -65,6 +65,7 @@ Only the content element is converted, so the header navigation and footer outsi
 | `<nav>` inside the content, such as breadcrumbs or a table of contents | Left out. |
 | Images with an empty or missing `alt` | Left out, since they are decorative. |
 | `<script>`, `<style>`, `<svg>`, `<iframe>`, `<canvas>`, forms, buttons, `[hidden]` and `aria-hidden="true"` | Left out. |
+| A Suspense or async boundary whose content was streamed later in the page | The real content, where the fallback was. See [Streamed content](#streamed-content). |
 | A heading whose visible text is all `aria-hidden`, with an `aria-label` | The heading with the `aria-label` as its text. |
 | An `<svg>` icon with an `aria-label`, such as a check mark in a comparison table | The label as text. |
 | Links and images whose URL uses a scheme other than `http`, `https`, `mailto` or `tel`, such as `javascript:` or `data:` | The link text or the image's `alt` text, without the URL. |
@@ -73,6 +74,12 @@ Only the content element is converted, so the header navigation and footer outsi
 Tables are written without padding to save tokens. Only backticks and markers at the start of a line, such as `#`, `-`, `>` or `1.`, are escaped, so underscores in identifiers and text like `base64.` stay as written.
 
 When the content element has no `<h1>`, the page's `<h1>` or `<title>` is added as the heading.
+
+### Streamed content
+
+React sends a large or slow Suspense boundary as a fallback first, and puts the real content in a hidden element at the end of the page for a script to move into place. This happens on prerendered pages too. The conversion makes the same move, so the twin has the content instead of "Loading...". Suspense in Hono, Preact and Solid (`Loading` in Solid 2) and `<await>` in Marko 6 stream the same way and are handled too. Vue waits for async components while it renders, so its HTML is already in order.
+
+A boundary keeps its fallback when the HTML never includes its content: it failed on the server, it only renders in the browser, or the response was cut off. The same goes for content that arrives as data or in another request, such as promises streamed from a SvelteKit `load` function and Astro server islands. Render that content on the server, or write it for agents with [`data-ai-only`](#agent-only-content). [`agentside check`](/verifying) warns when a twin shows a fallback like that from React, Hono, Preact, Solid or Marko.
 
 ### Example
 

@@ -1,5 +1,6 @@
-import { descendants, type Element, find, findAll, hasClass, type Node, parse, remove, textContent } from "./dom.js";
+import { descendants, type Element, find, findAll, hasClass, isConnected, type Node, parse, remove, textContent } from "./dom.js";
 import { markdownTitle } from "./llms.js";
+import { resolveStreams } from "./streams.js";
 import type { HtmlToMarkdownOptions } from "./types.js";
 
 export type { HtmlToMarkdownOptions } from "./types.js";
@@ -237,14 +238,14 @@ function cell(element: Element, context: Context) {
   return inlineText(element, context).replace(/\|/g, "\\|");
 }
 
-function closestTable(node: Element) {
+function closest(node: Element, tag: string) {
   let current = node.parent;
-  while (current && current.tag !== "table") current = current.parent;
+  while (current && current.tag !== tag) current = current.parent;
   return current;
 }
 
 function htmlTable(element: Element, context: Context) {
-  const rows = findAll(element, (node) => node.tag === "tr" && closestTable(node) === element).map((row): Row => {
+  const rows = findAll(element, (node) => node.tag === "tr" && closest(node, "table") === element).map((row): Row => {
     const cells = row.children.filter((child): child is Element => child.type === "element" && (child.tag === "td" || child.tag === "th"));
     return {
       header: cells.length > 0 && (row.parent?.tag === "thead" || cells.every((node) => node.tag === "th")),
@@ -689,8 +690,14 @@ function titleText(document: Element, heading: Element | undefined) {
   return title ? plain(title) : "";
 }
 
+function parsePage(html: string) {
+  const document = parse(html);
+  resolveStreams(document);
+  return document;
+}
+
 export function htmlToMarkdown(html: string, options: HtmlToMarkdownOptions = {}): string {
-  return documentToMarkdown(parse(html), options);
+  return documentToMarkdown(parsePage(html), options);
 }
 
 export function documentToMarkdown(document: Element, options: HtmlToMarkdownOptions = {}): string {
@@ -709,15 +716,28 @@ export function documentToMarkdown(document: Element, options: HtmlToMarkdownOpt
 }
 
 export function readMeta(html: string | Element) {
-  const document = typeof html === "string" ? parse(html) : html;
+  const document = typeof html === "string" ? parsePage(html) : html;
   const main = find(document, (node) => node.tag === "main") ?? find(document, (node) => node.tag === "article");
   const heading = (main && findTitleHeading(main)) ?? findTitleHeading(document);
   const description = find(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "description");
   return { title: titleText(document, heading), description: description?.attrs["content"]?.trim() ?? "" };
 }
 
+export function unresolvedFallbacks(html: string): string[] {
+  const document = parse(html);
+  const unresolved = resolveStreams(document);
+  const root = select(document, undefined) ?? document;
+  return unresolved.flatMap((children) => {
+    const parent = children[0]?.parent;
+    if (!parent || !isConnected(parent, root) || isConcealed(parent, root)) return [];
+    const fallback: Element = { type: "element", tag: "#root", attrs: {}, children, parent: null, start: 0, end: 0 };
+    const markdown = documentToMarkdown(fallback, { title: false }).trim();
+    return WORD.test(markdown) ? [markdown] : [];
+  });
+}
+
 export function isNoindex(html: string | Element) {
-  const document = typeof html === "string" ? parse(html) : html;
+  const document = typeof html === "string" ? parsePage(html) : html;
   const robots = findAll(document, (node) => node.tag === "meta" && node.attrs["name"]?.trim().toLowerCase() === "robots");
   return robots.some((node) => {
     const directives = (node.attrs["content"] ?? "").toLowerCase().split(/[\s,]+/);
@@ -727,7 +747,7 @@ export function isNoindex(html: string | Element) {
 
 export function stripAgentOnly(html: string, document?: Element): string | undefined {
   if (!/data-ai-only/i.test(html)) return undefined;
-  const marked = findAll(document ?? parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY));
+  const marked = findAll(document ?? parse(html), (node) => Object.hasOwn(node.attrs, AGENT_ONLY) && !closest(node, "template"));
   if (marked.length === 0) return undefined;
   let out = "";
   let position = 0;

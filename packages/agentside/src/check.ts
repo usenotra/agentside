@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 
 import { InvalidConfig } from "./errors.js";
-import { readMeta } from "./html.js";
+import { readMeta, unresolvedFallbacks } from "./html.js";
 import { markdownTitle } from "./llms.js";
-import { toMarkdownPath, toPagePath } from "./text.js";
+import { normalizeUnicode, toMarkdownPath, toPagePath } from "./text.js";
 import type { CheckOptions, CheckReport, CheckResult, PageCheck } from "./types.js";
 
 const BROWSER_UA =
@@ -86,6 +86,12 @@ function frontmatterTitle(markdown: string) {
   const block = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(markdown)?.[1];
   const title = block && /^title:[ \t]*(.+?)[ \t]*$/m.exec(block)?.[1];
   return title ? title.replace(/^(["'])(.*)\1$/, "$2") : undefined;
+}
+
+function shownFallbacks(html: string, markdown: string) {
+  const flat = (value: string) => normalizeUnicode(value).replace(/\s+/g, " ");
+  const twin = flat(markdown);
+  return unresolvedFallbacks(html).filter((fallback) => twin.includes(flat(fallback)));
 }
 
 function markdownUrlsFromLlms(llms: string, origin: string) {
@@ -174,6 +180,14 @@ function checkPage(
     else if (!twin) checks.push(warn("heading", `${markdownPath} has no # heading or frontmatter title`));
     else if (page !== twin) checks.push(warn("heading", `HTML heading "${page}" differs from markdown heading "${twin}"`));
     else checks.push(pass("heading", `headings match: "${twin}"`));
+  }
+
+  if (html.ok && markdown.ok && html.value.status === 200 && isMarkdown(markdown.value)) {
+    const [fallback] = shownFallbacks(html.value.body, markdown.value.body);
+    if (fallback !== undefined)
+      checks.push(
+        warn("suspense", `${markdownPath} shows the Suspense fallback "${fallback.split("\n")[0]}", because the HTML at ${path} never includes the content that replaces it`)
+      );
   }
 
   return { path, checks };
