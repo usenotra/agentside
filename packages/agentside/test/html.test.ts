@@ -38,6 +38,11 @@ test("data-ai-content works on inline elements too", () => {
   );
 });
 
+test("attributes match in any case, and the first of a repeated attribute wins", () => {
+  const html = '<main><p HIDDEN>no</p><p Aria-Hidden=TRUE ARIA-HIDDEN="false">yes</p><a HREF="/a" href="/b" target=_blank>link</a><img SRC="/x.png" ALT="A &amp; B" height=1></main>';
+  expect(htmlToMarkdown(html, { title: false })).toBe("yes\n\n[link](/a)![A & B](/x.png)\n");
+});
+
 test("links stay relative without siteUrl", () => {
   expect(htmlToMarkdown(`<main><a href="/x">x</a></main>`)).toBe("[x](/x)\n");
 });

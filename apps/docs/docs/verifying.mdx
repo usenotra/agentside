@@ -42,6 +42,7 @@ It exits with `1` when any check fails, so it can gate a deploy in CI. Warnings 
 | `accept` | Fails when `Accept: text/markdown` on the page URL doesn't return markdown. Warns when it returns different markdown than the `.md` URL. |
 | `agent` | Warns when a known agent user agent (OAI-SearchBot by default) gets anything other than markdown, such as HTML (expected with `agents: false`) or a 404. With a [training crawler](/negotiation#training-crawlers) as `--agent`, HTML is the default. |
 | `heading` | Warns when the page's `<h1>` (or `<title>` without one) differs from the twin's first `#` heading or frontmatter `title`, or when either side has no heading. |
+| `suspense` | Only reported as a warning: the twin shows a Suspense fallback because the page's HTML never includes the [streamed content](/static-sites#streamed-content) that replaces it. |
 | `llms.txt` | Warns when `/llms.txt` is missing or isn't an llms.txt index. |
 
 ## Options
