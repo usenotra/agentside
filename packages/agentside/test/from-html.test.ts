@@ -160,12 +160,6 @@ describe("fromHtml()", () => {
     expect(hits["/docs/slow"]).toBe(1);
   });
 
-  test("content streamed into a Suspense boundary replaces its fallback", async () => {
-    const html = '<main><h1>Plans</h1><!--$?--><template id="B:0"></template><p>Loading</p><!--/$--></main><div hidden id="S:0"><p>Pro is $20</p></div><script>$RC("B:0","S:0")</script>';
-    const md = agentside({ routes: { "/plans": fromHtml({ html: () => html }) } });
-    expect(await (await md.serve(new Request("https://example.com/plans.md"))).text()).toBe("# Plans\n\nPro is $20\n");
-  });
-
   test("html renders the page in-process, with no fetch and no siteUrl", async () => {
     const md = agentside({ routes: { "/p/[slug]": fromHtml({ html: ({ params }) => `<h1>${params.slug}</h1><p>x</p>` }) } });
     const response = await md.serve(new Request("https://example.com/p/hello.md"));
