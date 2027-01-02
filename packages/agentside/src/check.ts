@@ -89,12 +89,9 @@ function frontmatterTitle(markdown: string) {
 }
 
 function shownFallbacks(html: string, markdown: string) {
-  const twin = normalizeUnicode(markdown);
-  return unresolvedFallbacks(html).filter((fallback) =>
-    normalizeUnicode(fallback)
-      .split("\n")
-      .every((line) => twin.includes(line.trim()))
-  );
+  const flat = (value: string) => normalizeUnicode(value).replace(/\s+/g, " ");
+  const twin = flat(markdown);
+  return unresolvedFallbacks(html).filter((fallback) => twin.includes(flat(fallback)));
 }
 
 function markdownUrlsFromLlms(llms: string, origin: string) {

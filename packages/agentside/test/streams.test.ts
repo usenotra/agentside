@@ -172,6 +172,9 @@ describe("other frameworks that stream out of order", () => {
       const source = await html();
       expect(source).toContain("Inner loading");
       expect(htmlToMarkdown(source)).toBe(expected);
+      const cut = htmlToMarkdown(source.slice(0, source.lastIndexOf("inner done</p>") + 5));
+      expect(cut).toContain("Real post");
+      expect(cut).toContain("_Inner loading_");
     });
   }
 });
@@ -221,6 +224,7 @@ describe("check", () => {
     expect(await suspense(await render(postsPage))).toBeUndefined();
     const unresolved = `<main><h1>Posts</h1>${pending("<p>Loading</p>")}</main>`;
     expect(await suspense(unresolved, "# Posts\n\n- Real post")).toBeUndefined();
+    expect(await suspense(`<main>${pending("<p>Post</p><p>Date</p>")}</main>`, "# Posts\n\nPost of the day\n\nDate")).toBeUndefined();
     expect(await suspense(`<header>${pending("Posts")}</header><main><h1>Posts</h1>${pending("")}</main>`)).toBeUndefined();
   });
 });

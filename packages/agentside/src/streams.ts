@@ -117,9 +117,13 @@ export function resolveStreams(document: Element): Node[][] {
   }
   const lookup = (key: string) => targets.get(key)?.find((node) => isConnected(node, document));
 
+  const awaitsChunk = (content: Element) =>
+    content.tag === "t" && [...markers].some(([marker, data]) => data.startsWith("M_#") && isConnected(marker, content));
+
   const parents = new Set<Element>();
-  for (const { content, target: key, end, keepTarget } of deliveries) {
-    if (!targets.has(key)) continue;
+  const ordered = [...deliveries.filter(({ end }) => end === undefined), ...deliveries.filter(({ end }) => end !== undefined)];
+  for (const { content, target: key, end, keepTarget } of ordered) {
+    if (!targets.has(key) || (typeof content !== "string" && (content.end === document.end || awaitsChunk(content)))) continue;
     const segment = typeof content === "string" ? lookup(content) : content;
     if (segment?.type !== "element") continue;
     segment.parent = null;
