@@ -7,6 +7,7 @@ export interface Element {
   parent: Element | null;
   readonly start: number;
   end: number;
+  unclosed: boolean;
   attribute(name: string): string | undefined;
   hasAttribute(name: string): boolean;
 }
@@ -153,6 +154,7 @@ class ParsedElement implements Element {
   children: Node[] = [];
   parent: Element | null = null;
   end: number;
+  unclosed = false;
   isCard: boolean | undefined = undefined;
   hasBlocks: boolean | undefined = undefined;
   private names = 0;
@@ -364,6 +366,7 @@ export function parse(html: string): Element {
       const after = close === -1 ? -1 : html.indexOf(">", close);
       position = after === -1 ? html.length : after + 1;
       node.end = position;
+      node.unclosed = after === -1;
       continue;
     }
     if (stack.length < MAX_DEPTH) {
@@ -372,6 +375,7 @@ export function parse(html: string): Element {
       if (tag.name === "p") paragraphs++;
     } else flattened.set(tag.name, (flattened.get(tag.name) ?? 0) + 1);
   }
+  for (const node of stack) node.unclosed = true;
   closeTo(1, html.length);
   root.end = html.length;
   if (markers) streamMarkers.set(root, markers);

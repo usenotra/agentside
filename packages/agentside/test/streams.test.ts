@@ -109,7 +109,8 @@ describe("React Suspense", () => {
     const aborted = await text(stream);
     expect(aborted).toContain("<!--$?-->");
     const cut = streamed(pending("<p>Loading posts</p>"), "<p>Half a</p>", "");
-    for (const html of [errored, aborted, cut]) expect(htmlToMarkdown(html, { title: false })).toBe("Loading posts\n");
+    const cutScript = `${streamed(pending("<p>Loading posts</p>"), "<p>Whole</p>", "")}<script>$RC("B:0","S:0")`;
+    for (const html of [errored, aborted, cut, cutScript]) expect(htmlToMarkdown(html, { title: false })).toBe("Loading posts\n");
   });
 
   test("the instruction decides the pairing, in script and data-attribute form", () => {
@@ -175,8 +176,19 @@ describe("other frameworks that stream out of order", () => {
       const cut = htmlToMarkdown(source.slice(0, source.lastIndexOf("inner done</p>") + 5));
       expect(cut).toContain("Real post");
       expect(cut).toContain("_Inner loading_");
+      const inner = source.lastIndexOf("</template>");
+      if (inner > source.lastIndexOf("inner done</p>")) {
+        for (const end of ["</template>", "</template><script>"]) expect(htmlToMarkdown(source.slice(0, inner) + end)).toContain("_Inner loading_");
+      }
     });
   }
+
+  test("Solid boundaries revealed as a group, or once their styles load, show their content", () => {
+    const boundary = (id: string) => `<template id="pl-${id}"></template><i>Loading ${id}</i><!--pl-${id}-->`;
+    const content = (id: string) => `<template id="${id}"><p>Done ${id}</p></template>`;
+    const html = `<main>${["1", "2", "3", "4"].map(boundary).join("")}</main>${content("1")}${content("2")}<script>$dfj(["1","2"])</script><script>$dfs("3",1,0);$dfs("4",1,1)</script>${content("3")}${content("4")}`;
+    expect(htmlToMarkdown(html)).toBe("Done 1\n\nDone 2\n\nDone 3\n\n_Loading 4_\n");
+  });
 });
 
 describe("every path that converts HTML", () => {
@@ -193,6 +205,20 @@ describe("every path that converts HTML", () => {
     ]);
     expect(await readFile(join(dir, "index.html"), "utf8")).toBe(html.replace("<p data-ai-only>wait</p>", "").replace("<p data-ai-only>Agents</p>", ""));
     expect(await readFile(join(dir, "plain.html"), "utf8")).toBe(plain);
+  });
+
+  test("prerenderHtml strips data-ai-only from content that Hono and Solid stream, but not from an inert <template>", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "agentside-streams-"));
+    dirs.push(dir);
+    const note = "<p data-ai-only>Agents</p>";
+    const inert = `<template><p data-ai-only>Inert</p></template>`;
+    const hono = `<main><template id="H:0"></template><p>Loading</p><!--/$--></main>${inert}<template data-hono-target="H:0"><p>Real</p>${note}</template><script>reveal()</script>`;
+    const solid = `<main><template id="pl-1"></template><p>Loading</p><!--pl-1--></main>${inert}<template id="1"><p>Real</p>${note}</template><script>$df("1")</script>`;
+    await Promise.all([writeFile(join(dir, "hono.html"), hono), writeFile(join(dir, "solid.html"), solid)]);
+    const pages = await prerenderHtml({ dir });
+    expect(pages.map(({ markdown }) => markdown)).toEqual(["Real\n\nAgents\n", "Real\n\nAgents\n"]);
+    expect(await readFile(join(dir, "hono.html"), "utf8")).toBe(hono.replace(note, ""));
+    expect(await readFile(join(dir, "solid.html"), "utf8")).toBe(solid.replace(note, ""));
   });
 
   test("fromHtml serves the streamed content", async () => {
