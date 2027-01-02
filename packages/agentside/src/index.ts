@@ -217,7 +217,7 @@ export function agentside(config: AgentsideConfig) {
     const load = (path: string) => {
       const page = new Request(new URL(path, request.url), { headers: request.headers });
       return service.serve(path, page, null).pipe(
-        Effect.map(({ body }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description: "", markdown: body })),
+        Effect.map(({ body, description = "" }): PrerenderedPage | null => ({ path, title: markdownTitle(body) ?? path, description, markdown: body })),
         Effect.catch((error) =>
           Effect.sync(() => {
             if (error._tag !== "NotFound") config.onError?.(error, path);
@@ -238,10 +238,20 @@ export function agentside(config: AgentsideConfig) {
       .sort((left, right) => (rank.get(left.path) ?? Infinity) - (rank.get(right.path) ?? Infinity));
   };
 
+  const llmsLinks = async (request: Request, { links }: NonNullable<typeof llms>) => {
+    if (typeof links !== "function") return links;
+    try {
+      return await links(request);
+    } catch (error) {
+      config.onError?.(error, "/llms.txt");
+      return undefined;
+    }
+  };
+
   const serveLlms = async (request: Request, full: boolean, options: NonNullable<typeof llms>) => {
-    const pages = await llmsPages(request, options);
+    const [pages, links] = await Promise.all([llmsPages(request, options), full ? undefined : llmsLinks(request, options)]);
     const siteUrl = origin(request);
-    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, full: options.full ?? true, siteUrl });
+    const body = full ? llmsFullTxt(pages, { siteUrl }) : llmsTxt(pages, { ...options, links, full: options.full ?? true, siteUrl });
     return new Response(request.method === "HEAD" ? null : body, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
@@ -315,6 +325,9 @@ export function agentside(config: AgentsideConfig) {
         return setHeaders(response, { Vary: "Accept, User-Agent" });
       }
       if (!(response.ok || response.status === 304)) return setHeaders(response, { Vary: "Accept, User-Agent" });
+      if (service.isMissing(toPagePath(pathname), search)) {
+        return setHeaders(response, { ...(llms ? { Link: LLMS_LINK } : {}), Vary: "Accept, User-Agent" });
+      }
       const twin = toMarkdownPath(pathname).replace(/^\/{2,}/, "/");
       const link = `<${twin}${search ? linkSearch(url) : ""}>; rel="alternate"; type="text/markdown"`;
       return setHeaders(response, {

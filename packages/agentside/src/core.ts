@@ -3,7 +3,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 
 import { InvalidConfig, NotFound, RemoteFailed, RenderFailed, SourceTimeout, type ServeError } from "./errors.js";
 import { estimateTokens, normalizeUnicode } from "./text.js";
-import type { Agent, AgentsideConfig, CacheControlContext, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
+import type { Agent, AgentsideConfig, CacheControlContext, ConvertedPage, HtmlSource, LocalSource, RemoteSource, RenderContext, Source, Variant } from "./types.js";
 
 export const CONTROL = "control";
 
@@ -56,6 +56,7 @@ export interface Served {
   readonly tokens: number;
   readonly variant: string;
   readonly cached: boolean;
+  readonly description?: string;
 }
 
 class Key implements Equal.Equal {
@@ -159,6 +160,7 @@ function matchesAgent(variant: Variant, agent: Agent | null) {
 
 interface Rendered {
   readonly body: string;
+  readonly description: string;
   readonly tokens: number;
   readonly renderedAt: number;
 }
@@ -173,6 +175,7 @@ export interface Interface {
   readonly match: (path: string) => Match | null;
   readonly serve: (path: string, request: Request, agent: Agent | null) => Effect.Effect<Served, ServeError>;
   readonly peek: (path: string, search: string, agent: Agent | null) => Served | null;
+  readonly isMissing: (path: string, search: string) => boolean;
 }
 
 export class Agentside extends Context.Service<Agentside, Interface>()("@usenotra/agentside/Agentside") {}
@@ -331,6 +334,7 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
       ...(source.title === undefined ? {} : { title: source.title }),
       ...(source.resolveUrl === undefined ? {} : { resolveUrl: source.resolveUrl }),
       ...(source.dataImages === undefined ? {} : { dataImages: source.dataImages }),
+      ...(source.includeNoindex === undefined ? {} : { includeNoindex: source.includeNoindex }),
       ...(siteUrl === undefined ? {} : { siteUrl }),
     };
     const { html } = page;
@@ -341,15 +345,15 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   });
 
   const loadSource = Effect.fnUntraced(
-    function* (source: Source, context: RenderContext) {
-      if (typeof source === "string") return source;
+    function* (source: Source, context: RenderContext): Effect.fn.Return<ConvertedPage | null, ServeError> {
+      if (typeof source === "string") return { markdown: source, description: "" };
       const body =
         typeof source === "function"
           ? yield* renderLocal(source, context)
           : source._tag === "html"
             ? yield* renderHtml(source, context)
             : yield* fetchRemote(source, context);
-      return body ?? null;
+      return typeof body === "string" ? { markdown: body, description: "" } : (body ?? null);
     },
     (effect, _source, context) =>
       Effect.timeoutOrElse(effect, {
@@ -361,8 +365,9 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
   const render = Effect.fnUntraced(function* (key: Key) {
     const raw = yield* loadSource(key.source, key.context);
     if (raw === null) return yield* new NotFound({ path: key.path });
-    const body = config.normalize === false ? raw : normalizeUnicode(raw);
-    return { body, tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
+    const text = (value: string) => (config.normalize === false ? value : normalizeUnicode(value));
+    const body = text(raw.markdown);
+    return { body, description: text(raw.description), tokens: estimateTokens(body), renderedAt: performance.now() } satisfies Rendered;
   });
 
   const keptParams = queryFilter(config);
@@ -384,15 +389,20 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
 
   const capacity = config.cache === false ? 0 : (config.cache?.capacity ?? 1000);
   const fresh = new Map<string, Fresh>();
-  const remember = (key: Key, { body, tokens, renderedAt }: Rendered) => {
-    if (!cache || ttl <= 0 || capacity <= 0) return;
-    const id = keyId(key.variant, key.path, key.query);
-    fresh.delete(id);
-    fresh.set(id, { body, tokens, expiresAt: renderedAt + ttl });
-    if (fresh.size > capacity) {
-      const oldest = fresh.keys().next();
-      if (!oldest.done) fresh.delete(oldest.value);
+  const missing = new Map<string, number>();
+  const store = <Value>(entries: Map<string, Value>, id: string, value: Value) => {
+    if (ttl <= 0 || capacity <= 0) return;
+    entries.delete(id);
+    entries.set(id, value);
+    if (entries.size > capacity) {
+      const oldest = entries.keys().next();
+      if (!oldest.done) entries.delete(oldest.value);
     }
+  };
+  const remember = (key: Key, { body, tokens, renderedAt }: Rendered) => {
+    const id = keyId(key.variant, key.path, key.query);
+    missing.delete(id);
+    store(fresh, id, { body, tokens, expiresAt: renderedAt + ttl });
   };
 
   const load = (key: Key) => {
@@ -400,8 +410,14 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return Effect.map(cache ? Cache.get(cache, key) : render(key), (rendered) => {
       const cached = rendered.renderedAt < started;
       if (!cached) remember(key, rendered);
-      return { body: rendered.body, tokens: rendered.tokens, cached };
-    });
+      return { body: rendered.body, tokens: rendered.tokens, cached, description: rendered.description };
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error._tag === "NotFound") store(missing, keyId(key.variant, key.path, key.query), performance.now() + ttl);
+        })
+      )
+    );
   };
 
   const match = (path: string): Match | null => {
@@ -454,7 +470,19 @@ export const make = Effect.fn("Agentside.make")(function* (config: AgentsideConf
     return { body: entry.body, tokens: entry.tokens, variant: id, cached: true };
   };
 
-  return Agentside.of({ match, serve, peek });
+  const isMissing = (path: string, search: string) => {
+    if (missing.size === 0) return false;
+    const found = match(path);
+    if (!found) return false;
+    const key = keyId(CONTROL, path, queryFor(found.source, search));
+    const expiresAt = missing.get(key);
+    if (expiresAt === undefined) return false;
+    if (expiresAt > performance.now()) return true;
+    missing.delete(key);
+    return false;
+  };
+
+  return Agentside.of({ match, serve, peek, isMissing });
 });
 
 export const layer = (config: AgentsideConfig) => Layer.effect(Agentside, make(config));

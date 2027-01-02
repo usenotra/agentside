@@ -35,7 +35,7 @@ function agentside(config: AgentsideConfig): {
 | `normalize` | `boolean` | `true` | Replaces typographic Unicode with ASCII. |
 | `notFound` | `string \| ({ path, request }) => string` | built-in message | Markdown body of the 404 for a twin that doesn't exist. See [Error handling](/error-handling#the-404-body). |
 | `siteUrl` | `string` | the request's origin | Origin for canonical links and llms.txt URLs. Set it when a proxy rewrites the host. |
-| `llms` | `RuntimeLlmsOptions \| false` | | Serves `/llms.txt` and `/llms-full.txt` and links to them. `LlmsOptions` without `siteUrl`, plus `paths?: string[] \| (request) => Awaitable<string[]>`. See [llms.txt](/negotiation#llmstxt). |
+| `llms` | `RuntimeLlmsOptions \| false` | | Serves `/llms.txt` and `/llms-full.txt` and links to them. `LlmsOptions` without `siteUrl`, plus `paths?: string[] \| (request) => Awaitable<string[]>`, and `links` can be a function of the request too. See [llms.txt](/negotiation#llmstxt). |
 | `onServe` | `(event: ServeEvent) => void` | | Runs after every successful markdown response. |
 | `onError` | `(error: unknown, path: string) => void` | | Runs when a source fails. |
 
@@ -57,11 +57,12 @@ function fromHtml(options?: {
   url?: string | ((context: RenderContext) => string);
   origins?: string[];
   headers?: Record<string, string>;
+  includeNoindex?: boolean;
   html?: (context: RenderContext) => string | null | undefined | Promise<string | null | undefined>;
 }): HtmlSource;
 ```
 
-`fromHtml` converts a page's HTML to its twin. Its `siteUrl` defaults to the config's. Unless `html` is given, it needs a `siteUrl` or `origins` and only fetches from those origins. The fetch sends `Accept: text/html` and an `X-Agentside-Fetch` header, which `handle` passes straight to `next()`. See [HTML pages](/routes#html-pages).
+`fromHtml` converts a page's HTML to its twin. Its `siteUrl` defaults to the config's. Unless `html` is given, it needs a `siteUrl` or `origins` and only fetches from those origins. The fetch sends `Accept: text/html` and an `X-Agentside-Fetch` header, which `handle` passes straight to `next()`. Pages with a robots `noindex` or `none` meta tag have no twin unless `includeNoindex` is `true`. See [HTML pages](/routes#html-pages).
 
 ## Variant
 

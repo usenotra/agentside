@@ -20,7 +20,7 @@ npm install @usenotra/agentside
 | --- | --- |
 | `@dualmark/core` | `@usenotra/agentside` for helpers, `@usenotra/agentside/effect` for `markdownResponse` |
 | `@dualmark/nextjs` | `@usenotra/agentside` for `agentside()`, `@usenotra/agentside/build` for prerendering and `llms.txt` |
-| `@dualmark/converters` | No equivalent. Keep your own render functions, or convert your built HTML with `prerenderHtml`. |
+| `@dualmark/converters` | No equivalent. Keep your own render functions, convert pages at request time with [`fromHtml()`](/routes#html-pages), or convert your built HTML with `prerenderHtml`. |
 
 Remove `withDualmark` from `next.config.ts`. Agentside ships compiled ESM and needs no `transpilePackages` entry.
 
@@ -32,7 +32,7 @@ Remove `withDualmark` from `next.config.ts`. Agentside ships compiled ESM and ne
 | --- | --- |
 | `createDualmarkMiddleware(config)` in `middleware.ts` | `twins.handle(request, () => NextResponse.next())` in `proxy.ts` or `middleware.ts` |
 | `createDualmarkRouteHandler(config)` at `app/md/[...path]/route.ts` | Not needed. `handle` answers `.md` URLs itself. If you keep a route handler, call `twins.serve(request, pathname)`. |
-| `siteUrl` | Not needed at runtime. Pass it to `prerender` or `prerenderHtml` for absolute URLs. |
+| `siteUrl` | `siteUrl`. [Set it on Next.js](/frameworks/nextjs), so canonical links and `llms.txt` never show an internal address. `fromHtml()` needs it to know where to fetch pages. Pass it to `prerender` or `prerenderHtml` too. |
 | `internalNamespace` | Not needed |
 | `staticPages: [{ pattern, render }]` | `routes: { [pattern]: render }` |
 | `collections.blog` with `getEntries` and `converter` | A `"/blog/[slug]"` route that looks up the entry and returns markdown, or `null` when it doesn't exist |
@@ -46,7 +46,7 @@ Remove `withDualmark` from `next.config.ts`. Agentside ships compiled ESM and ne
 | `headers.cacheControl` | `cacheControl` |
 | `headers.noindex` | `noindex` |
 | `tokenizer` | Not configurable. `X-Markdown-Tokens` uses a whitespace estimate. |
-| `llmsTxt` and `createLlmsTxtHandler({ brandName, description, sections })` | `prerenderHtml({ llms: { title, description } })`, or `llmsTxt(pages, { title, description, siteUrl })` for your own page list |
+| `llmsTxt` and `createLlmsTxtHandler({ brandName, description, sections })` | `agentside({ llms: { title, description, links } })` to serve it at runtime, `prerenderHtml({ llms: { title, description } })` for static pages, or `llmsTxt(pages, { title, description, siteUrl })` for your own page list |
 
 ### Helpers from @dualmark/core
 
@@ -147,6 +147,7 @@ export const agentsideConfig: AgentsideConfig = {
     },
     "/tax/[country]": ({ params }) => (COUNTRIES.includes(params.country) ? renderTaxPage(params.country) : null),
   },
+  siteUrl: "https://acme.dev",
   skip: ["/api"],
   cacheControl: "public, max-age=600",
 };
@@ -175,7 +176,7 @@ export const config = {
 
 On Next.js 15 and earlier, name the file `middleware.ts` and the function `middleware`. Then delete `app/md/[...path]/route.ts` and `lib/dualmark.ts`.
 
-`renderPostMarkdown` replaces the `"blog"` converter. Keep the custom converter function you passed to Dualmark, or render the post body yourself.
+`renderPostMarkdown` replaces the `"blog"` converter. Keep the custom converter function you passed to Dualmark, render the post body yourself, or use [`fromHtml()`](/routes#html-pages) as the source to convert the page Next.js already renders.
 
 ### Static files instead of generateStaticParams
 
@@ -208,7 +209,22 @@ await prerenderHtml({
 });
 ```
 
-For a server-rendered app, build the file from your own page list with `llmsTxt(pages, { title, description, siteUrl })` and return it from the same route. See [Static sites](/static-sites#llmstxt-and-llms-fulltxt).
+For a server-rendered app, pass `llms` to `agentside()` and delete the route. `handle` then builds `/llms.txt` and `/llms-full.txt` from your routes. List the pages of routes with parameters in `paths`, and add links that aren't pages in `links`. Both can be functions:
+
+```ts lib/agentside.ts
+export const agentsideConfig: AgentsideConfig = {
+  routes,
+  siteUrl: "https://acme.dev",
+  llms: {
+    title: "Acme",
+    description: "Invoices your customers actually pay.",
+    paths: async () => ["/", "/pricing", "/blog", ...(await getPosts()).map((post) => `/blog/${post.slug}`)],
+    links: async () => ({ Resources: await getResourceLinks() }),
+  },
+};
+```
+
+To keep your own route, build the file from your page list with `llmsTxt(pages, { title, description, siteUrl })`. See [llms.txt](/negotiation#llmstxt) for the runtime option and [Static sites](/static-sites#llmstxt-and-llms-fulltxt) for the file format.
 
 ## Behaviour differences
 
@@ -219,6 +235,7 @@ For a server-rendered app, build the file from your own page list with `llmsTxt(
 | A `.md` request whose render throws | The request throws | Markdown 503 with `Retry-After: 30` |
 | A `.md` request for a page without a twin | 404 | Markdown 404 when a route matches, otherwise `next()` |
 | A known search or user-action agent sends `Accept: text/html` | HTML | Markdown. The user agent is enough. |
+| A training crawler such as GPTBot or ClaudeBot asks for a page | Markdown | HTML. It still gets markdown from `.md` URLs and with `Accept: text/markdown`. Set [`agents: { training: true }`](/negotiation#training-crawlers) to keep Dualmark's behaviour. |
 | Twins | Prerendered at build time | Rendered on request and cached for five minutes, or prerendered with `@usenotra/agentside/build` |
 
 A negotiated request is one that Agentside answered with markdown because of the `Accept` header or the user agent. Those visitors asked for your page, so a broken or missing twin falls back to the page instead of an error. See [Error handling](/error-handling).
